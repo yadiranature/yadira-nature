@@ -20,6 +20,8 @@ import {
   parseLocalDate
 } from '../utils/scheduling';
 
+import { sanitizeImageSrc } from '../utils/security';
+
 const WEEKDAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
@@ -97,16 +99,23 @@ export default function BookingFlow({
     return activeServices.filter((s) => s.categoria === selectedCategory);
   }, [activeServices, selectedCategory]);
 
-  // Calcular los 7 días visibles a partir de hoy + weekOffset * 7
+  // Calcular los 7 días visibles a partir de hoy + weekOffset * 7 respetando diasMaxReserva
+  const maxWeeks = Math.max(1, Math.floor(Number(config?.diasMaxReserva || 60) / 7));
   const visibleDays = useMemo(() => {
     const today = new Date();
     const todayStr = formatLocalDate(today);
+    const maxD = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() + Number(config?.diasMaxReserva || 60)
+    );
+    const maxStr = formatLocalDate(maxD);
     const list = [];
     for (let i = 0; i < 7; i += 1) {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + weekOffset * 7 + i);
       const dateStr = formatLocalDate(d);
       const windows = getOpeningWindows(dateStr, config, exceptions);
-      const isOpen = windows.length > 0 && dateStr >= todayStr;
+      const isOpen = windows.length > 0 && dateStr >= todayStr && dateStr <= maxStr;
       const slots =
         isOpen && selectedServices.length > 0
           ? getAvailableSlots({
@@ -251,7 +260,7 @@ export default function BookingFlow({
                   onClick={() => toggleService(srv.id)}
                 >
                   <img
-                    src={srv.imagenUrl || '/images/srv-tratamiento.jpg'}
+                    src={sanitizeImageSrc(srv.imagenUrl, '/images/srv-tratamiento.jpg')}
                     alt={srv.nombre}
                     className="service-thumb"
                   />
@@ -296,6 +305,7 @@ export default function BookingFlow({
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
+                disabled={weekOffset >= maxWeeks}
                 onClick={() => setWeekOffset((w) => w + 1)}
                 aria-label="Semana siguiente"
               >
@@ -472,7 +482,7 @@ export default function BookingFlow({
                   }}
                 >
                   <img
-                    src={srv.imagenUrl || '/images/srv-tratamiento.jpg'}
+                    src={sanitizeImageSrc(srv.imagenUrl, '/images/srv-tratamiento.jpg')}
                     alt={srv.nombre}
                     style={{
                       width: 48,

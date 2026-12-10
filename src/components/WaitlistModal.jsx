@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BellPlus, X } from 'lucide-react';
 
 export default function WaitlistModal({
@@ -12,6 +12,15 @@ export default function WaitlistModal({
   const [preferencia, setPreferencia] = useState('cualquiera');
   const [notas, setNotas] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 

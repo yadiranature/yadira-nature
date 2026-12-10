@@ -9,7 +9,11 @@ import AuthModal from './components/AuthModal';
 import ProfileModal from './components/ProfileModal';
 import WaitlistModal from './components/WaitlistModal';
 import SlotFreedAlertModal from './components/SlotFreedAlertModal';
+import LegalModal from './components/LegalModal';
+import CookieBanner from './components/CookieBanner';
 import Footer from './components/Footer';
+
+const COOKIE_ACK_KEY = 'yadira_nature_cookie_ack_v1';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(() => dataApi.getCurrentUser());
@@ -17,45 +21,66 @@ export default function App() {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [servicios, setServicios] = useState(DEFAULT_SERVICIOS);
   const [profesionales, setProfesionales] = useState(DEFAULT_PROFESIONALES);
-  const [reservations, setReservations] = useState([]);
+  const [availability, setAvailability] = useState([]);
+  const [myReservations, setMyReservations] = useState([]);
+  const [myWaitlist, setMyWaitlist] = useState([]);
+  const [adminData, setAdminData] = useState({ reservations: [], users: [], waitlist: [] });
   const [exceptions, setExceptions] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [waitlist, setWaitlist] = useState([]);
   const [notifications, setNotifications] = useState([]);
 
   const [authOpen, setAuthOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [legalDoc, setLegalDoc] = useState(null);
+  const [cookieVisible, setCookieVisible] = useState(() => {
+    try {
+      return !localStorage.getItem(COOKIE_ACK_KEY);
+    } catch {
+      return false;
+    }
+  });
   const [waitlistCtx, setWaitlistCtx] = useState(null);
   const [bookingPrefill, setBookingPrefill] = useState(null);
 
   const loadAll = useCallback(async () => {
-    const user = dataApi.getCurrentUser();
+    const user = (await dataApi.refreshSession()) || null;
     setCurrentUser(user);
 
-    const [cfg, srvs, pros, ress, excs, wl, usrs] = await Promise.all([
+    const [cfg, srvs, pros, avail, excs] = await Promise.all([
       dataApi.getConfig(),
       dataApi.getServicios(),
       dataApi.getProfesionales(),
-      dataApi.getReservations(),
-      dataApi.getExceptions(),
-      dataApi.getWaitlist(),
-      user?.rol === 'admin' ? dataApi.getUsers() : Promise.resolve([])
+      dataApi.getPublicAvailability(),
+      dataApi.getExceptions()
     ]);
 
     setConfig(cfg);
     setServicios(srvs);
     setProfesionales(pros);
-    setReservations(ress);
+    setAvailability(avail);
     setExceptions(excs);
-    setWaitlist(wl);
-    setUsers(usrs);
 
-    if (user?.telefono) {
-      const nots = await dataApi.getNotificationsForUser(user.telefono);
+    if (user) {
+      const [mineRes, mineWl, nots] = await Promise.all([
+        dataApi.getMyReservations(),
+        dataApi.getMyWaitlist(),
+        dataApi.getNotificationsForUser()
+      ]);
+      setMyReservations(mineRes);
+      setMyWaitlist(mineWl);
       setNotifications(nots);
+
+      if (user.rol === 'admin') {
+        const dash = await dataApi.getAdminDashboard();
+        setAdminData(dash);
+      } else {
+        setAdminData({ reservations: [], users: [], waitlist: [] });
+      }
     } else {
+      setMyReservations([]);
+      setMyWaitlist([]);
       setNotifications([]);
+      setAdminData({ reservations: [], users: [], waitlist: [] });
     }
   }, []);
 
@@ -69,6 +94,16 @@ export default function App() {
       window.removeEventListener('yadira_user_updated', handler);
     };
   }, [loadAll]);
+
+  // Aplicar paleta botánica elegida en el Panel de Yadira
+  useEffect(() => {
+    const theme = config?.temaVisual || 'olivo';
+    if (theme === 'olivo') {
+      document.documentElement.removeAttribute('data-theme');
+    } else {
+      document.documentElement.setAttribute('data-theme', theme);
+    }
+  }, [config?.temaVisual]);
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.leida).length,
@@ -85,8 +120,8 @@ export default function App() {
         onOpenNotifications={() => setNotifOpen(true)}
         onOpenAuth={() => setAuthOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
-        onLogout={() => {
-          dataApi.logout();
+        onLogout={async () => {
+          await dataApi.logout();
           if (activeTab !== 'reservar') setActiveTab('reservar');
         }}
       />
@@ -99,7 +134,7 @@ export default function App() {
               config={config}
               servicios={servicios}
               profesionales={profesionales}
-              reservations={reservations}
+              reservations={availability}
               exceptions={exceptions}
               currentUser={currentUser}
               initialPrefill={bookingPrefill}
@@ -125,11 +160,13 @@ export default function App() {
         {activeTab === 'mis-citas' && currentUser && (
           <MyAppointments
             currentUser={currentUser}
-            reservations={reservations}
-            waitlist={waitlist}
+            config={config}
+            reservations={myReservations}
+            waitlist={myWaitlist}
             onCancelReservation={async (id) => {
-              await dataApi.cancelReservation(id);
+              const res = await dataApi.cancelReservation(id);
               await loadAll();
+              return res;
             }}
             onDeleteWaitlist={async (id) => {
               await dataApi.deleteWaitlistItem(id);
@@ -144,13 +181,14 @@ export default function App() {
             config={config}
             servicios={servicios}
             profesionales={profesionales}
-            reservations={reservations}
+            reservations={adminData.reservations}
             exceptions={exceptions}
-            users={users}
-            waitlist={waitlist}
+            users={adminData.users}
+            waitlist={adminData.waitlist}
             onSaveConfig={async (c) => {
-              await dataApi.saveConfig(c);
+              const res = await dataApi.saveConfig(c);
               await loadAll();
+              return res;
             }}
             onSaveServicio={async (s) => {
               await dataApi.saveServicio(s);
@@ -181,6 +219,10 @@ export default function App() {
               await loadAll();
               return res;
             }}
+            onUpdateReservationStatus={async (id, estado) => {
+              await dataApi.updateReservationStatus(id, estado);
+              await loadAll();
+            }}
             onCancelReservation={async (id) => {
               await dataApi.cancelReservation(id);
               await loadAll();
@@ -210,23 +252,42 @@ export default function App() {
               await dataApi.blockUser(payload);
               await loadAll();
             }}
-            onUnblockUser={async (id, tel) => {
-              await dataApi.unblockUser(id, tel);
+            onUnblockUser={async (id) => {
+              await dataApi.unblockUser(id);
               await loadAll();
             }}
             onDeleteWaitlist={async (id) => {
               await dataApi.deleteWaitlistItem(id);
               await loadAll();
             }}
+            onOpenLegal={(doc) => setLegalDoc(doc)}
           />
         )}
       </main>
 
-      <Footer config={config} />
+      <Footer config={config} onOpenLegal={(doc) => setLegalDoc(doc)} />
+
+      <CookieBanner
+        visible={cookieVisible}
+        onAccept={() => {
+          localStorage.setItem(COOKIE_ACK_KEY, '1');
+          setCookieVisible(false);
+        }}
+        onOpenPolicy={() => setLegalDoc('cookies')}
+      />
+
+      <LegalModal
+        isOpen={Boolean(legalDoc)}
+        activeDoc={legalDoc || 'privacidad'}
+        onChangeDoc={(doc) => setLegalDoc(doc)}
+        config={config}
+        onClose={() => setLegalDoc(null)}
+      />
 
       <AuthModal
         isOpen={authOpen}
         onClose={() => setAuthOpen(false)}
+        onOpenLegal={(doc) => setLegalDoc(doc)}
         onLogin={async (tel, pass) => {
           const res = await dataApi.login(tel, pass);
           if (res.success) await loadAll();
@@ -246,6 +307,15 @@ export default function App() {
         onSave={async (payload) => {
           const res = await dataApi.updateProfile(payload);
           if (res.success) await loadAll();
+          return res;
+        }}
+        onExportData={() => dataApi.exportMyData()}
+        onDeleteAccount={async (pass) => {
+          const res = await dataApi.deleteMyAccount(pass);
+          if (res.success) {
+            setActiveTab('reservar');
+            await loadAll();
+          }
           return res;
         }}
       />

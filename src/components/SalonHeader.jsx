@@ -1,5 +1,6 @@
 import React from 'react';
-import { Clock, Info, MapPin, Phone, Star } from 'lucide-react';
+import { Camera, Clock, Info, MapPin, MessageCircle, Phone, Star } from 'lucide-react';
+import { sanitizeExternalUrl, sanitizeImageSrc } from '../utils/security';
 
 export default function SalonHeader({ config }) {
   const todayKey = String(new Date().getDay());
@@ -11,12 +12,17 @@ export default function SalonHeader({ config }) {
       : `Hoy ${todaySchedule.apertura}–${todaySchedule.cierre}`
     : 'Hoy cerrado';
 
+  const mapsHref = sanitizeExternalUrl(config?.googleMapsUrl, '#');
+  const igHref = sanitizeExternalUrl(config?.instagramUrl, '');
+  const waNum = (config?.whatsappNumero || '').replace(/\D/g, '');
+  const fotoSrc = sanitizeImageSrc(config?.fotoSalonUrl, '/images/salon-avatar.jpg');
+
   return (
     <section aria-label="Información del salón">
       <div className="surface-card salon-header-card">
         <div className="salon-identity">
           <img
-            src="/images/salon-avatar.jpg"
+            src={fotoSrc}
             alt={config?.nombreSalon || 'Yadira Nature'}
             className="salon-avatar"
           />
@@ -25,6 +31,19 @@ export default function SalonHeader({ config }) {
             <p className="salon-subtitle">
               {config?.subtitulo || 'Peluquería Natural y Vegana'}
             </p>
+            {config?.descripcionSalon && (
+              <p
+                style={{
+                  margin: '0 0 8px',
+                  fontSize: '0.84rem',
+                  color: 'var(--ink-muted)',
+                  maxWidth: 560,
+                  lineHeight: 1.4
+                }}
+              >
+                {config.descripcionSalon}
+              </p>
+            )}
             <div className="salon-meta-row">
               <span className="salon-meta-item tabular">
                 <strong style={{ color: 'var(--ink-primary)' }}>
@@ -39,7 +58,7 @@ export default function SalonHeader({ config }) {
               </span>
 
               <a
-                href={config?.googleMapsUrl}
+                href={mapsHref}
                 target="_blank"
                 rel="noreferrer"
                 className="salon-meta-item salon-meta-link"
@@ -71,6 +90,30 @@ export default function SalonHeader({ config }) {
             <Phone size={14} strokeWidth={1.6} />
             <span>{config?.telefono || '656 42 38 57'}</span>
           </a>
+          <div style={{ display: 'flex', gap: 12 }}>
+            {waNum.length >= 9 && (
+              <a
+                href={`https://wa.me/34${waNum.slice(-9)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="salon-meta-item salon-meta-link"
+              >
+                <MessageCircle size={14} strokeWidth={1.6} />
+                <span>WhatsApp</span>
+              </a>
+            )}
+            {igHref && (
+              <a
+                href={igHref}
+                target="_blank"
+                rel="noreferrer"
+                className="salon-meta-item salon-meta-link"
+              >
+                <Camera size={14} strokeWidth={1.6} />
+                <span>Instagram</span>
+              </a>
+            )}
+          </div>
         </div>
       </div>
 

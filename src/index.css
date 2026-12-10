@@ -28,6 +28,57 @@
   --radius-lg: 16px;
 }
 
+/* Paletas botánicas configurables desde el Panel de Yadira */
+[data-theme="arcilla"] {
+  --bg-page: #F6F0EA;
+  --bg-surface: #FDFBF8;
+  --bg-subtle: #F0E6DC;
+  --bg-selected: #F3E8DF;
+  --olive: #8A4F38;
+  --olive-hover: #703E2B;
+  --clay: #B58457;
+}
+
+[data-theme="salvia"] {
+  --bg-page: #EFF3EE;
+  --bg-surface: #FAFBF9;
+  --bg-subtle: #E3EAE1;
+  --bg-selected: #E4ECE3;
+  --olive: #4A6354;
+  --olive-hover: #3B5043;
+  --clay: #9C7D5A;
+}
+
+[data-theme="bosque"] {
+  --bg-page: #EFECE5;
+  --bg-surface: #FAF8F3;
+  --bg-subtle: #E5E0D4;
+  --bg-selected: #E5EAE0;
+  --olive: #2E4234;
+  --olive-hover: #213026;
+  --clay: #A37549;
+}
+
+/* Banner discreto de cookies conforme a AEPD */
+.cookie-banner {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 55;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 20px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
 *,
 *::before,
 *::after {

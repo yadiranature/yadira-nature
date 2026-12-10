@@ -1,19 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   Bell,
   Calendar,
   Check,
   Clock,
+  Copy,
+  Download,
   Edit3,
+  Eye,
+  EyeOff,
+  FileText,
   KeyRound,
   Lock,
+  Palette,
   Plus,
   Save,
   Scissors,
-  ShieldAlert,
+  ShieldCheck,
   Trash2,
   Unlock,
+  Upload,
   UserPlus,
   Users
 } from 'lucide-react';
@@ -24,6 +31,7 @@ import {
   minutesToTime,
   timeToMinutes
 } from '../utils/scheduling';
+import { compressImageFile, escapeCsvCell, sanitizeImageSrc } from '../utils/security';
 
 const DAY_NAMES = [
   { key: '1', label: 'Lunes' },
@@ -43,10 +51,13 @@ const IMAGE_OPTIONS = [
   { label: 'Ritual Spa / Botánico', value: '/images/srv-tratamiento.jpg' }
 ];
 
-/**
- * Asigna carriles horizontales a las citas del día cuando coinciden en tiempo total
- * (por ejemplo, una en exposición y otra en corte) para que nunca se tapen en el timeline.
- */
+const THEME_OPTIONS = [
+  { id: 'olivo', name: 'Olivo y Lino', swatch: ['#F4F1EA', '#3C4F37', '#B58457'] },
+  { id: 'arcilla', name: 'Arcilla Mediterránea', swatch: ['#F6F0EA', '#8A4F38', '#B58457'] },
+  { id: 'salvia', name: 'Salvia y Arena', swatch: ['#EFF3EE', '#4A6354', '#9C7D5A'] },
+  { id: 'bosque', name: 'Bosque Suave', swatch: ['#EFECE5', '#2E4234', '#A37549'] }
+];
+
 function assignTimelineLanes(dayReservations) {
   const sorted = [...dayReservations].sort(
     (a, b) => timeToMinutes(a.horaInicio) - timeToMinutes(b.horaInicio)
@@ -82,6 +93,7 @@ export default function AdminPanel({
   onSaveException,
   onDeleteException,
   onCreateReservation,
+  onUpdateReservationStatus,
   onCancelReservation,
   onDeleteReservation,
   onAddUser,
@@ -90,17 +102,19 @@ export default function AdminPanel({
   onResetPassword,
   onBlockUser,
   onUnblockUser,
-  onDeleteWaitlist
+  onDeleteWaitlist,
+  onOpenLegal
 }) {
   const [subTab, setSubTab] = useState('agenda');
   const [agendaDate, setAgendaDate] = useState(() => formatLocalDate(new Date()));
   const [agendaProId, setAgendaProId] = useState(() => profesionales?.[0]?.id || '');
 
-  // Estado formulario nueva cita / bloqueo manual
+  // Estado formulario cita manual / bloqueo
   const [manualOpen, setManualOpen] = useState(false);
-  const [manualMode, setManualMode] = useState('cita'); // 'cita' | 'bloqueo'
+  const [manualMode, setManualMode] = useState('cita');
   const [manualHora, setManualHora] = useState('10:00');
   const [manualServiceId, setManualServiceId] = useState(() => servicios?.[0]?.id || '');
+  const [manualSelectedUserId, setManualSelectedUserId] = useState('');
   const [manualNombre, setManualNombre] = useState('');
   const [manualTel, setManualTel] = useState('');
   const [manualNotas, setManualNotas] = useState('');
@@ -109,6 +123,7 @@ export default function AdminPanel({
 
   // Estado editor de servicio
   const [editingSrv, setEditingSrv] = useState(null);
+  const [srvUploadError, setSrvUploadError] = useState('');
   const [srvForm, setSrvForm] = useState({
     id: '',
     categoria: 'Tratamientos y Spa',
@@ -123,11 +138,16 @@ export default function AdminPanel({
     orden: (servicios?.length || 0) + 1
   });
 
-  // Estado configuración local editable
+  // Borrador editable de configuración / diseño / legal
   const [cfgDraft, setCfgDraft] = useState(() => JSON.parse(JSON.stringify(config)));
   const [cfgSavedMsg, setCfgSavedMsg] = useState('');
+  const [salonPhotoError, setSalonPhotoError] = useState('');
 
-  // Estado nueva excepción
+  useEffect(() => {
+    setCfgDraft(JSON.parse(JSON.stringify(config)));
+  }, [config]);
+
+  // Excepciones y profesionales
   const [excForm, setExcForm] = useState({
     fecha: formatLocalDate(new Date()),
     abierto: false,
@@ -137,13 +157,12 @@ export default function AdminPanel({
     horaCierre: '14:00',
     motivo: ''
   });
-
-  // Estado nueva profesional
   const [proForm, setProForm] = useState({ nombre: '', especialidad: '' });
 
-  // Estado clientas
+  // Clientas
   const [userSearch, setUserSearch] = useState('');
   const [newUserForm, setNewUserForm] = useState({ nombre: '', apellidos: '', telefono: '' });
+  const [editingUser, setEditingUser] = useState(null);
   const [blockingUser, setBlockingUser] = useState(null);
   const [blockDays, setBlockDays] = useState(14);
   const [blockReason, setBlockReason] = useState('No asistencia sin aviso previo');
@@ -162,7 +181,7 @@ export default function AdminPanel({
   const dayReservations = useMemo(() => {
     return (reservations || []).filter((r) => {
       if (r.fecha !== agendaDate) return false;
-      if (r.estado !== 'confirmada' && r.estado !== 'bloqueada') return false;
+      if (r.estado === 'cancelada') return false;
       if (!selectedAgendaPro) return true;
       return !r.profesionalId || r.profesionalId === selectedAgendaPro.id;
     });
@@ -196,6 +215,44 @@ export default function AdminPanel({
     });
   }, [users, userSearch]);
 
+  async function saveDraft(label = 'Cambios guardados y aplicados.') {
+    const res = await onSaveConfig(cfgDraft);
+    if (!res || res.success !== false) {
+      setCfgSavedMsg(label);
+      setTimeout(() => setCfgSavedMsg(''), 3500);
+    }
+  }
+
+  function handleExportCsv() {
+    const rows = [
+      ['Fecha', 'Inicio', 'Fin', 'Clienta', 'Teléfono', 'Servicios', 'Precio (€)', 'Estado', 'Notas']
+    ];
+    for (const { res } of timelineItems) {
+      rows.push([
+        res.fecha,
+        res.horaInicio,
+        res.horaFin,
+        res.nombreCliente,
+        res.telefonoCliente || '',
+        res.esBloqueo
+          ? res.motivoBloqueo || 'Bloqueo'
+          : (res.serviciosDetalle || []).map((s) => s.nombre).join(' + '),
+        Number(res.precioTotal || 0).toFixed(2),
+        res.estado,
+        res.notas || ''
+      ]);
+    }
+    const csvContent =
+      '\uFEFF' + rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(';')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `agenda-yadira-nature-${agendaDate}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleSaveManual(e) {
     e.preventDefault();
     setManualFeedback(null);
@@ -220,11 +277,12 @@ export default function AdminPanel({
 
     const srv = servicios.find((s) => s.id === manualServiceId);
     if (!srv || !manualNombre.trim() || !manualTel.trim()) {
-      setManualFeedback('Indica servicio, nombre de clienta y teléfono.');
+      setManualFeedback('Indica tratamiento, nombre de clienta y teléfono.');
       return;
     }
 
     const res = await onCreateReservation({
+      usuarioId: manualSelectedUserId || null,
       profesionalId: selectedAgendaPro?.id,
       nombreCliente: manualNombre.trim(),
       telefonoCliente: manualTel.trim(),
@@ -233,10 +291,11 @@ export default function AdminPanel({
       selectedServices: [srv],
       notas: manualNotas,
       creadaPorAdmin: true,
-      esNoRegistrado: true
+      esNoRegistrado: !manualSelectedUserId
     });
     if (res.success) {
       setManualOpen(false);
+      setManualSelectedUserId('');
       setManualNombre('');
       setManualTel('');
       setManualNotas('');
@@ -245,13 +304,39 @@ export default function AdminPanel({
     }
   }
 
+  async function handleUploadSalonPhoto(e) {
+    setSalonPhotoError('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFile(file, 600, 0.84);
+      setCfgDraft((prev) => ({ ...prev, fotoSalonUrl: dataUrl }));
+    } catch (err) {
+      setSalonPhotoError(err.message);
+    }
+  }
+
+  async function handleUploadServicePhoto(e) {
+    setSrvUploadError('');
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFile(file, 520, 0.82);
+      setSrvForm((prev) => ({ ...prev, imagenUrl: dataUrl }));
+    } catch (err) {
+      setSrvUploadError(err.message);
+    }
+  }
+
   function startEditServicio(srv) {
     setEditingSrv(srv.id);
+    setSrvUploadError('');
     setSrvForm({ ...srv });
   }
 
   function startNewServicio() {
     setEditingSrv('NEW');
+    setSrvUploadError('');
     setSrvForm({
       id: '',
       categoria: 'Tratamientos y Spa',
@@ -287,22 +372,27 @@ export default function AdminPanel({
       >
         <div>
           <h1 className="font-serif" style={{ margin: 0, fontSize: '1.75rem', fontWeight: 500 }}>
-            Panel de gestión · Yadira Nature
+            Panel de control · {config?.nombreSalon || 'Yadira Nature'}
           </h1>
           <p style={{ margin: '4px 0 0', color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>
-            Agenda con tiempos de exposición, catálogo editable, horarios, clientas y lista de espera.
+            Control completo de tu agenda, tiempos de exposición, diseño de la web, datos legales y clientas.
           </p>
         </div>
       </div>
 
-      {/* Subnavegación */}
+      {/* Subnavegación de 6 áreas */}
       <div className="category-pills" style={{ marginBottom: 22 }}>
         {[
           { id: 'agenda', label: 'Agenda y citas', icon: Calendar },
           { id: 'servicios', label: 'Servicios y tiempos', icon: Scissors },
+          { id: 'diseno', label: 'Diseño y textos web', icon: Palette },
           { id: 'horarios', label: 'Horarios y equipo', icon: Clock },
-          { id: 'clientas', label: 'Clientas', icon: Users },
-          { id: 'espera', label: `Lista de espera (${waitlist.filter((w) => w.estado === 'en_espera').length})`, icon: Bell }
+          { id: 'legal', label: 'Legal (España)', icon: ShieldCheck },
+          {
+            id: 'clientas',
+            label: `Clientas y espera (${waitlist.filter((w) => w.estado === 'en_espera').length})`,
+            icon: Users
+          }
         ].map((tab) => {
           const Icon = tab.icon;
           return (
@@ -357,30 +447,19 @@ export default function AdminPanel({
                 </select>
               )}
 
-              {/* Leyenda visual */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontSize: '0.78rem', marginLeft: 6 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span
-                    style={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: 3,
-                      backgroundColor: 'var(--olive)'
-                    }}
-                  />
+                  <span style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: 'var(--olive)' }} />
                   Atendiendo (ocupada)
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <span
-                    className="exposure-pattern"
-                    style={{ width: 12, height: 12, borderRadius: 3 }}
-                  />
+                  <span className="exposure-pattern" style={{ width: 12, height: 12, borderRadius: 3 }} />
                   Exposición (hueco libre)
                 </span>
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
@@ -404,6 +483,15 @@ export default function AdminPanel({
               >
                 <Ban size={14} />
                 <span>Bloquear franja</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleExportCsv}
+                disabled={timelineItems.length === 0}
+              >
+                <Download size={14} />
+                <span>Exportar CSV</span>
               </button>
             </div>
           </div>
@@ -450,6 +538,29 @@ export default function AdminPanel({
                         {servicios.map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.nombre} ({s.duracionAplicacion}+{s.duracionExposicion}+{s.duracionAcabado} min)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="field-label">Clienta registrada (opcional)</label>
+                      <select
+                        className="field-select"
+                        value={manualSelectedUserId}
+                        onChange={(e) => {
+                          const uid = e.target.value;
+                          setManualSelectedUserId(uid);
+                          const u = users.find((item) => item.id === uid);
+                          if (u) {
+                            setManualNombre(`${u.nombre} ${u.apellidos}`);
+                            setManualTel(u.telefono);
+                          }
+                        }}
+                      >
+                        <option value="">Nueva / sin cuenta</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.nombre} {u.apellidos} ({u.telefono})
                           </option>
                         ))}
                       </select>
@@ -526,7 +637,7 @@ export default function AdminPanel({
             </form>
           )}
 
-          {/* Timeline visual de tramos */}
+          {/* Timeline visual */}
           <div className="surface-card" style={{ padding: 20 }}>
             <h2 className="font-serif" style={{ margin: '0 0 14px', fontSize: '1.18rem', fontWeight: 500 }}>
               Línea de tiempo del día ({dayWindows.length === 0 ? 'Salón cerrado' : dayWindows.map((w) => `${minutesToTime(w.start)}–${minutesToTime(w.end)}`).join(' · ')})
@@ -538,10 +649,8 @@ export default function AdminPanel({
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {/* Timeline gráfico horizontal proporcional */}
                 <div style={{ overflowX: 'auto', paddingBottom: 6 }}>
                   <div style={{ minWidth: 680 }}>
-                    {/* Marcas horarias */}
                     <div
                       className="tabular"
                       style={{
@@ -558,8 +667,7 @@ export default function AdminPanel({
                       }).map((_, idx) => {
                         const minMark = Math.ceil(timelineRange.start / 60) * 60 + idx * 60;
                         if (minMark > timelineRange.end) return null;
-                        const leftPct =
-                          ((minMark - timelineRange.start) / timelineRange.total) * 100;
+                        const leftPct = ((minMark - timelineRange.start) / timelineRange.total) * 100;
                         return (
                           <span
                             key={minMark}
@@ -575,7 +683,6 @@ export default function AdminPanel({
                       })}
                     </div>
 
-                    {/* Carriles */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {Array.from({ length: laneCount }).map((_, laneIdx) => {
                         const itemsInLane = timelineItems.filter((it) => it.lane === laneIdx);
@@ -591,8 +698,7 @@ export default function AdminPanel({
                             }}
                           >
                             {itemsInLane.map(({ res, start, end }) => {
-                              const leftPct =
-                                ((start - timelineRange.start) / timelineRange.total) * 100;
+                              const leftPct = ((start - timelineRange.start) / timelineRange.total) * 100;
                               const widthPct = ((end - start) / timelineRange.total) * 100;
                               const activos = res.tramosActivos || [{ startMin: start, endMin: end }];
                               const expos = res.tramosExposicion || [];
@@ -631,7 +737,6 @@ export default function AdminPanel({
                                     </div>
                                   ) : (
                                     <>
-                                      {/* Renderizar los tramos activos y exposición posicionados dentro del bloque */}
                                       {activos.map((seg, i) => {
                                         const segL = ((seg.startMin - start) / totalCita) * 100;
                                         const segW = ((seg.endMin - seg.startMin) / totalCita) * 100;
@@ -693,7 +798,7 @@ export default function AdminPanel({
                   </div>
                 </div>
 
-                {/* Lista detallada de citas del día */}
+                {/* Lista detallada de citas */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {timelineItems.map(({ res }) => (
                     <div
@@ -735,15 +840,28 @@ export default function AdminPanel({
                         )}
                       </div>
 
-                      <div style={{ display: 'flex', gap: 8 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                         {!res.esBloqueo ? (
-                          <button
-                            type="button"
-                            className="btn btn-danger-outline btn-sm"
-                            onClick={() => onCancelReservation(res.id)}
-                          >
-                            Cancelar cita
-                          </button>
+                          <>
+                            <select
+                              className="field-select"
+                              style={{ width: 'auto', padding: '6px 10px', fontSize: '0.82rem' }}
+                              value={res.estado}
+                              onChange={(e) => onUpdateReservationStatus(res.id, e.target.value)}
+                            >
+                              <option value="confirmada">Confirmada</option>
+                              <option value="completada">Completada</option>
+                              <option value="no_asistida">No asistida</option>
+                              <option value="cancelada">Cancelada</option>
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn-danger-outline btn-sm"
+                              onClick={() => onCancelReservation(res.id)}
+                            >
+                              Cancelar
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"
@@ -768,7 +886,7 @@ export default function AdminPanel({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <p style={{ margin: 0, color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>
-              Configura cada servicio en 3 tiempos. El tramo de <strong>Exposición</strong> queda libre para atender a otra clienta.
+              Edita tus tratamientos, precios, orden, visibilidad o sube tus propias fotos reales.
             </p>
             <button type="button" className="btn btn-primary btn-sm" onClick={startNewServicio}>
               <Plus size={14} />
@@ -786,7 +904,7 @@ export default function AdminPanel({
                 {editingSrv === 'NEW' ? 'Nuevo tratamiento' : `Editando: ${srvForm.nombre}`}
               </h3>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
                 <div>
                   <label className="field-label">Nombre</label>
                   <input
@@ -820,18 +938,14 @@ export default function AdminPanel({
                   />
                 </div>
                 <div>
-                  <label className="field-label">Fotografía</label>
-                  <select
-                    className="field-select"
-                    value={srvForm.imagenUrl}
-                    onChange={(e) => setSrvForm({ ...srvForm, imagenUrl: e.target.value })}
-                  >
-                    {IMAGE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="field-label">Orden en lista</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="field-input tabular"
+                    value={srvForm.orden || 1}
+                    onChange={(e) => setSrvForm({ ...srvForm, orden: Number(e.target.value) })}
+                  />
                 </div>
               </div>
 
@@ -844,6 +958,51 @@ export default function AdminPanel({
                   onChange={(e) => setSrvForm({ ...srvForm, descripcion: e.target.value })}
                 />
               </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+                <img
+                  src={sanitizeImageSrc(srvForm.imagenUrl, '/images/srv-tratamiento.jpg')}
+                  alt="Vista previa"
+                  style={{
+                    width: 60,
+                    height: 60,
+                    borderRadius: 10,
+                    objectFit: 'cover',
+                    border: '1px solid var(--border-hairline)'
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <label className="field-label">Foto predefinida</label>
+                  <select
+                    className="field-select"
+                    value={srvForm.imagenUrl.startsWith('data:') ? '' : srvForm.imagenUrl}
+                    onChange={(e) => setSrvForm({ ...srvForm, imagenUrl: e.target.value })}
+                  >
+                    {srvForm.imagenUrl.startsWith('data:') && <option value="">Foto propia subida</option>}
+                    {IMAGE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">O subir foto desde tu dispositivo</label>
+                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} />
+                    <span>Subir imagen</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={handleUploadServicePhoto}
+                    />
+                  </label>
+                </div>
+              </div>
+              {srvUploadError && (
+                <div style={{ color: 'var(--terracotta)', fontSize: '0.84rem' }}>{srvUploadError}</div>
+              )}
 
               <div
                 style={{
@@ -930,6 +1089,7 @@ export default function AdminPanel({
                   className="surface-card"
                   style={{
                     padding: 14,
+                    opacity: srv.activo === false ? 0.6 : 1,
                     display: 'flex',
                     flexWrap: 'wrap',
                     alignItems: 'center',
@@ -939,7 +1099,7 @@ export default function AdminPanel({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 240 }}>
                     <img
-                      src={srv.imagenUrl}
+                      src={sanitizeImageSrc(srv.imagenUrl, '/images/srv-tratamiento.jpg')}
                       alt={srv.nombre}
                       style={{
                         width: 52,
@@ -951,16 +1111,15 @@ export default function AdminPanel({
                     />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 600 }}>
-                        {srv.nombre}{' '}
+                        #{srv.orden} · {srv.nombre}{' '}
                         <span style={{ fontWeight: 400, color: 'var(--ink-muted)', fontSize: '0.82rem' }}>
-                          ({srv.categoria})
+                          ({srv.categoria}) {srv.activo === false ? '· Oculto' : ''}
                         </span>
                       </div>
                       <div className="tabular" style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
                         {Number(srv.precio).toFixed(0)} € · {formatDuration(tot)} ({app}m +{' '}
                         {exp > 0 ? `${exp}m exp. libre` : '0m exp.'} + {aca}m)
                       </div>
-                      {/* Barra visual proporcional */}
                       <div
                         style={{
                           marginTop: 6,
@@ -983,7 +1142,30 @@ export default function AdminPanel({
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => onSaveServicio({ ...srv, activo: srv.activo === false })}
+                      title={srv.activo === false ? 'Mostrar en la web' : 'Ocultar temporalmente'}
+                    >
+                      {srv.activo === false ? <Eye size={14} /> : <EyeOff size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() =>
+                        onSaveServicio({
+                          ...srv,
+                          id: '',
+                          nombre: `${srv.nombre} (copia)`,
+                          orden: servicios.length + 1
+                        })
+                      }
+                      title="Duplicar tratamiento"
+                    >
+                      <Copy size={14} />
+                    </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -1007,40 +1189,248 @@ export default function AdminPanel({
         </div>
       )}
 
-      {/* 3. HORARIOS, EXCEPCIONES Y EQUIPO */}
+      {/* 3. DISEÑO Y TEXTOS WEB (CMS) */}
+      {subTab === 'diseno' && (
+        <div className="surface-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 18 }}>
+          <div>
+            <h2 className="font-serif" style={{ margin: '0 0 6px', fontSize: '1.22rem', fontWeight: 500 }}>
+              Personalización de tu página web
+            </h2>
+            <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+              Cambia la fotografía principal, los colores botánicos, los textos de bienvenida, redes y pie de página.
+            </p>
+          </div>
+
+          {/* Paletas */}
+          <div>
+            <div className="field-label">Paleta de color artesanal</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+              {THEME_OPTIONS.map((t) => {
+                const active = (cfgDraft.temaVisual || 'olivo') === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="surface-card"
+                    style={{
+                      padding: 12,
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      borderColor: active ? 'var(--olive)' : 'var(--border-hairline)',
+                      backgroundColor: active ? 'var(--bg-selected)' : 'var(--bg-surface)'
+                    }}
+                    onClick={() => setCfgDraft({ ...cfgDraft, temaVisual: t.id })}
+                  >
+                    <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                      {t.swatch.map((hex) => (
+                        <span
+                          key={hex}
+                          style={{
+                            width: 20,
+                            height: 20,
+                            borderRadius: 999,
+                            backgroundColor: hex,
+                            border: '1px solid var(--border-strong)'
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>{t.name}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Foto del salón */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
+            <img
+              src={sanitizeImageSrc(cfgDraft.fotoSalonUrl, '/images/salon-avatar.jpg')}
+              alt="Foto del salón"
+              className="salon-avatar"
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span className="field-label" style={{ margin: 0 }}>Fotografía circular principal del salón</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                  <Upload size={14} />
+                  <span>Subir foto del salón</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    style={{ display: 'none' }}
+                    onChange={handleUploadSalonPhoto}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setCfgDraft({ ...cfgDraft, fotoSalonUrl: '/images/salon-avatar.jpg' })}
+                >
+                  Restaurar original
+                </button>
+              </div>
+              {salonPhotoError && (
+                <span style={{ color: 'var(--terracotta)', fontSize: '0.82rem' }}>{salonPhotoError}</span>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <div>
+              <label className="field-label">Nombre del salón</label>
+              <input
+                type="text"
+                className="field-input"
+                value={cfgDraft.nombreSalon || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, nombreSalon: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Subtítulo</label>
+              <input
+                type="text"
+                className="field-input"
+                value={cfgDraft.subtitulo || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, subtitulo: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Teléfono visible</label>
+              <input
+                type="text"
+                className="field-input tabular"
+                value={cfgDraft.telefono || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, telefono: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">WhatsApp (9 dígitos para botón directo)</label>
+              <input
+                type="text"
+                className="field-input tabular"
+                value={cfgDraft.whatsappNumero || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, whatsappNumero: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Dirección</label>
+              <input
+                type="text"
+                className="field-input"
+                value={cfgDraft.direccion || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, direccion: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Enlace de Google Maps</label>
+              <input
+                type="url"
+                className="field-input"
+                value={cfgDraft.googleMapsUrl || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, googleMapsUrl: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Instagram (URL completa, opcional)</label>
+              <input
+                type="url"
+                className="field-input"
+                placeholder="https://www.instagram.com/..."
+                value={cfgDraft.instagramUrl || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, instagramUrl: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Email de contacto</label>
+              <input
+                type="email"
+                className="field-input"
+                value={cfgDraft.emailContacto || ''}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, emailContacto: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Valoración (1,0 a 5,0)</label>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                step="0.1"
+                className="field-input tabular"
+                value={cfgDraft.valoracion || 5.0}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, valoracion: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Número de reseñas</label>
+              <input
+                type="number"
+                min={0}
+                className="field-input tabular"
+                value={cfgDraft.numResenas || 24}
+                onChange={(e) => setCfgDraft({ ...cfgDraft, numResenas: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="field-label">Descripción breve bajo el título</label>
+            <textarea
+              rows={2}
+              className="field-textarea"
+              value={cfgDraft.descripcionSalon || ''}
+              onChange={(e) => setCfgDraft({ ...cfgDraft, descripcionSalon: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="field-label">Aviso destacado en cabecera (dejar vacío para ocultar)</label>
+            <input
+              type="text"
+              className="field-input"
+              placeholder="Ej.: Cerrado por festivo el próximo lunes"
+              value={cfgDraft.avisoEspecial || ''}
+              onChange={(e) => setCfgDraft({ ...cfgDraft, avisoEspecial: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="field-label">Texto del pie de página</label>
+            <input
+              type="text"
+              className="field-input"
+              value={cfgDraft.textoFooter || ''}
+              onChange={(e) => setCfgDraft({ ...cfgDraft, textoFooter: e.target.value })}
+            />
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => saveDraft('Diseño y textos guardados.')}>
+              <Save size={14} />
+              <span>Guardar diseño y textos</span>
+            </button>
+            {cfgSavedMsg && <span style={{ color: 'var(--olive)', fontSize: '0.88rem' }}>{cfgSavedMsg}</span>}
+          </div>
+        </div>
+      )}
+
+      {/* 4. HORARIOS, REGLAS DE RESERVA Y EQUIPO */}
       {subTab === 'horarios' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div className="surface-card" style={{ padding: 20 }}>
             <h2 className="font-serif" style={{ margin: '0 0 14px', fontSize: '1.2rem', fontWeight: 500 }}>
-              Datos del salón y horario semanal
+              Horarios de apertura y reglas de reserva
             </h2>
 
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: 12,
                 marginBottom: 16
               }}
             >
-              <div>
-                <label className="field-label">Teléfono visible</label>
-                <input
-                  type="text"
-                  className="field-input tabular"
-                  value={cfgDraft.telefono}
-                  onChange={(e) => setCfgDraft({ ...cfgDraft, telefono: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="field-label">Dirección</label>
-                <input
-                  type="text"
-                  className="field-input"
-                  value={cfgDraft.direccion}
-                  onChange={(e) => setCfgDraft({ ...cfgDraft, direccion: e.target.value })}
-                />
-              </div>
               <div>
                 <label className="field-label">Intervalo entre horas</label>
                 <select
@@ -1069,17 +1459,32 @@ export default function AdminPanel({
                   }
                 />
               </div>
-            </div>
-
-            <div style={{ marginBottom: 18 }}>
-              <label className="field-label">Aviso destacado en cabecera (dejar vacío para ocultar)</label>
-              <input
-                type="text"
-                className="field-input"
-                placeholder="Ej.: Cerrado por festivo el próximo lunes"
-                value={cfgDraft.avisoEspecial || ''}
-                onChange={(e) => setCfgDraft({ ...cfgDraft, avisoEspecial: e.target.value })}
-              />
+              <div>
+                <label className="field-label">Antelación mín. para cancelar (horas)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={72}
+                  className="field-input tabular"
+                  value={cfgDraft.horasAntelacionCancelacion ?? 12}
+                  onChange={(e) =>
+                    setCfgDraft({ ...cfgDraft, horasAntelacionCancelacion: Number(e.target.value) })
+                  }
+                />
+              </div>
+              <div>
+                <label className="field-label">Antelación máx. de agenda (días)</label>
+                <input
+                  type="number"
+                  min={7}
+                  max={180}
+                  className="field-input tabular"
+                  value={cfgDraft.diasMaxReserva ?? 60}
+                  onChange={(e) =>
+                    setCfgDraft({ ...cfgDraft, diasMaxReserva: Number(e.target.value) })
+                  }
+                />
+              </div>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
@@ -1193,18 +1598,12 @@ export default function AdminPanel({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={async () => {
-                  await onSaveConfig(cfgDraft);
-                  setCfgSavedMsg('Configuración guardada.');
-                  setTimeout(() => setCfgSavedMsg(''), 3000);
-                }}
+                onClick={() => saveDraft('Horarios y reglas guardados.')}
               >
                 <Save size={14} />
-                <span>Guardar configuración y horario</span>
+                <span>Guardar horarios y reglas</span>
               </button>
-              {cfgSavedMsg && (
-                <span style={{ color: 'var(--olive)', fontSize: '0.88rem' }}>{cfgSavedMsg}</span>
-              )}
+              {cfgSavedMsg && <span style={{ color: 'var(--olive)', fontSize: '0.88rem' }}>{cfgSavedMsg}</span>}
             </div>
           </div>
 
@@ -1374,16 +1773,155 @@ export default function AdminPanel({
         </div>
       )}
 
-      {/* 4. CLIENTAS */}
+      {/* 5. DATOS LEGALES ESPAÑA (LSSI-CE / RGPD / LOPDGDD) */}
+      {subTab === 'legal' && (
+        <div className="surface-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div>
+              <h2 className="font-serif" style={{ margin: '0 0 4px', fontSize: '1.22rem', fontWeight: 500 }}>
+                Datos fiscales y textos legales (España)
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+                Cumple con la LSSI-CE, RGPD y LOPDGDD rellenando tus datos reales. Se actualizan al instante en todos los avisos legales.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onOpenLegal?.('aviso')}
+            >
+              <FileText size={14} />
+              <span>Previsualizar textos legales</span>
+            </button>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <div>
+              <label className="field-label">Titular / Razón social</label>
+              <input
+                type="text"
+                className="field-input"
+                value={cfgDraft.datosLegales?.titular || ''}
+                onChange={(e) =>
+                  setCfgDraft({
+                    ...cfgDraft,
+                    datosLegales: { ...cfgDraft.datosLegales, titular: e.target.value }
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label className="field-label">NIF / CIF (obligatorio LSSI-CE)</label>
+              <input
+                type="text"
+                className="field-input tabular"
+                placeholder="Ej.: 12345678A o B12345678"
+                value={cfgDraft.datosLegales?.nif || ''}
+                onChange={(e) =>
+                  setCfgDraft({
+                    ...cfgDraft,
+                    datosLegales: { ...cfgDraft.datosLegales, nif: e.target.value }
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label className="field-label">Domicilio fiscal / profesional</label>
+              <input
+                type="text"
+                className="field-input"
+                value={cfgDraft.datosLegales?.domicilio || ''}
+                onChange={(e) =>
+                  setCfgDraft({
+                    ...cfgDraft,
+                    datosLegales: { ...cfgDraft.datosLegales, domicilio: e.target.value }
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label className="field-label">Email de privacidad (derechos RGPD)</label>
+              <input
+                type="email"
+                className="field-input"
+                value={cfgDraft.datosLegales?.emailRgpd || ''}
+                onChange={(e) =>
+                  setCfgDraft({
+                    ...cfgDraft,
+                    datosLegales: { ...cfgDraft.datosLegales, emailRgpd: e.target.value }
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label className="field-label">Teléfono legal</label>
+              <input
+                type="text"
+                className="field-input tabular"
+                value={cfgDraft.datosLegales?.telefonoLegal || ''}
+                onChange={(e) =>
+                  setCfgDraft({
+                    ...cfgDraft,
+                    datosLegales: { ...cfgDraft.datosLegales, telefonoLegal: e.target.value }
+                  })
+                }
+              />
+            </div>
+            <div>
+              <label className="field-label">Registro / Actividad profesional</label>
+              <input
+                type="text"
+                className="field-input"
+                value={cfgDraft.datosLegales?.registro || ''}
+                onChange={(e) =>
+                  setCfgDraft({
+                    ...cfgDraft,
+                    datosLegales: { ...cfgDraft.datosLegales, registro: e.target.value }
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="field-label">Condiciones adicionales de reserva y cancelación</label>
+            <textarea
+              rows={3}
+              className="field-textarea"
+              value={cfgDraft.datosLegales?.condicionesReserva || ''}
+              onChange={(e) =>
+                setCfgDraft({
+                  ...cfgDraft,
+                  datosLegales: { ...cfgDraft.datosLegales, condicionesReserva: e.target.value }
+                })
+              }
+            />
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => saveDraft('Datos legales guardados.')}
+            >
+              <Save size={14} />
+              <span>Guardar datos legales</span>
+            </button>
+            {cfgSavedMsg && <span style={{ color: 'var(--olive)', fontSize: '0.88rem' }}>{cfgSavedMsg}</span>}
+          </div>
+        </div>
+      )}
+
+      {/* 6. CLIENTAS Y LISTA DE ESPERA */}
       {subTab === 'clientas' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="surface-card" style={{ padding: 18 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', marginBottom: 14 }}>
               <input
                 type="search"
                 className="field-input"
-                style={{ maxWidth: 320 }}
-                placeholder="Buscar por nombre o teléfono..."
+                style={{ maxWidth: 300 }}
+                placeholder="Buscar clienta por nombre o teléfono..."
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
               />
@@ -1434,6 +1972,75 @@ export default function AdminPanel({
             {userFeedback && (
               <div style={{ marginBottom: 12, fontSize: '0.86rem', color: 'var(--olive)' }}>
                 {userFeedback}
+              </div>
+            )}
+
+            {editingUser && (
+              <div
+                style={{
+                  padding: 14,
+                  marginBottom: 14,
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-hairline)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  alignItems: 'center'
+                }}
+              >
+                <input
+                  type="text"
+                  className="field-input"
+                  style={{ maxWidth: 150 }}
+                  value={editingUser.nombre}
+                  onChange={(e) => setEditingUser({ ...editingUser, nombre: e.target.value })}
+                />
+                <input
+                  type="text"
+                  className="field-input"
+                  style={{ maxWidth: 170 }}
+                  value={editingUser.apellidos}
+                  onChange={(e) => setEditingUser({ ...editingUser, apellidos: e.target.value })}
+                />
+                <input
+                  type="tel"
+                  className="field-input tabular"
+                  style={{ maxWidth: 140 }}
+                  value={editingUser.telefono}
+                  onChange={(e) => setEditingUser({ ...editingUser, telefono: e.target.value })}
+                />
+                <select
+                  className="field-select"
+                  style={{ maxWidth: 130 }}
+                  value={editingUser.rol}
+                  onChange={(e) => setEditingUser({ ...editingUser, rol: e.target.value })}
+                >
+                  <option value="cliente">Clienta</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={async () => {
+                    const res = await onUpdateUser(editingUser.id, editingUser);
+                    if (res.success) {
+                      setEditingUser(null);
+                      setUserFeedback('Datos de clienta actualizados.');
+                    } else {
+                      setUserFeedback(res.message);
+                    }
+                  }}
+                >
+                  Guardar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setEditingUser(null)}
+                >
+                  Cancelar
+                </button>
               </div>
             )}
 
@@ -1551,11 +2158,18 @@ export default function AdminPanel({
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
+                      onClick={() => setEditingUser({ ...u })}
+                    >
+                      <Edit3 size={13} />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
                       onClick={async () => {
                         await onResetPassword(u.id, u.telefono);
                         setUserFeedback(`Contraseña de ${u.nombre} restablecida a su teléfono (${u.telefono}).`);
                       }}
-                      title="Restablecer contraseña al número de teléfono"
                     >
                       <KeyRound size={13} />
                       <span>Reset clave</span>
@@ -1567,7 +2181,7 @@ export default function AdminPanel({
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            onClick={() => onUnblockUser(u.id, u.telefono)}
+                            onClick={() => onUnblockUser(u.id)}
                           >
                             <Unlock size={13} />
                             <span>Desbloquear</span>
@@ -1597,54 +2211,52 @@ export default function AdminPanel({
               ))}
             </div>
           </div>
-        </div>
-      )}
 
-      {/* 5. LISTA DE ESPERA */}
-      {subTab === 'espera' && (
-        <div className="surface-card" style={{ padding: 20 }}>
-          <h2 className="font-serif" style={{ margin: '0 0 12px', fontSize: '1.2rem', fontWeight: 500 }}>
-            Solicitudes en lista de espera
-          </h2>
-          {waitlist.length === 0 ? (
-            <p style={{ color: 'var(--ink-secondary)', margin: 0 }}>
-              No hay ninguna clienta en lista de espera actualmente.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {waitlist.map((w) => (
-                <div
-                  key={w.id}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-hairline)',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600 }}>
-                      {w.nombre} ({w.telefono}) · <span className="tabular">{w.fecha}</span>
-                    </div>
-                    <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
-                      {(w.serviciosDetalle || []).map((s) => s.nombre).join(' + ')} · Preferencia: {w.preferenciaHoraria} · Estado: {w.estado}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => onDeleteWaitlist(w.id)}
+          <div className="surface-card" style={{ padding: 20 }}>
+            <h2 className="font-serif" style={{ margin: '0 0 12px', fontSize: '1.2rem', fontWeight: 500 }}>
+              Solicitudes en lista de espera
+            </h2>
+            {waitlist.length === 0 ? (
+              <p style={{ color: 'var(--ink-secondary)', margin: 0 }}>
+                No hay ninguna clienta en lista de espera actualmente.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {waitlist.map((w) => (
+                  <div
+                    key={w.id}
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-hairline)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10
+                    }}
                   >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+                    <div>
+                      <div style={{ fontWeight: 600 }}>
+                        {w.nombre} ({w.telefono}) · <span className="tabular">{w.fecha}</span>
+                      </div>
+                      <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
+                        {(w.serviciosDetalle || []).map((s) => s.nombre).join(' + ')} · Preferencia:{' '}
+                        {w.preferenciaHoraria} · Estado: {w.estado}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => onDeleteWaitlist(w.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

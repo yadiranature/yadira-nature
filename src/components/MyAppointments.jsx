@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Bell, Calendar, Clock, Plus, Trash2, XCircle } from 'lucide-react';
 import { formatDuration, formatLocalDate, parseLocalDate } from '../utils/scheduling';
+import { canClientCancel } from '../utils/security';
 
 export default function MyAppointments({
   currentUser,
+  config,
   reservations,
   waitlist,
   onCancelReservation,
@@ -11,7 +13,9 @@ export default function MyAppointments({
   onGoToBooking
 }) {
   const [confirmCancelId, setConfirmCancelId] = useState(null);
+  const [cancelError, setCancelError] = useState('');
   const todayStr = formatLocalDate(new Date());
+  const minHours = Number(config?.horasAntelacionCancelacion ?? 12);
 
   const myReservations = useMemo(() => {
     if (!currentUser) return [];
@@ -27,10 +31,7 @@ export default function MyAppointments({
   }, [reservations, currentUser]);
 
   const upcoming = useMemo(
-    () =>
-      myReservations.filter(
-        (r) => r.estado === 'confirmada' && r.fecha >= todayStr
-      ),
+    () => myReservations.filter((r) => r.estado === 'confirmada' && r.fecha >= todayStr),
     [myReservations, todayStr]
   );
 
@@ -66,10 +67,10 @@ export default function MyAppointments({
       >
         <div>
           <h1 className="font-serif" style={{ margin: 0, fontSize: '1.75rem', fontWeight: 500 }}>
-            Mis citas en Yadira Nature
+            Mis citas en {config?.nombreSalon || 'Yadira Nature'}
           </h1>
           <p style={{ margin: '4px 0 0', color: 'var(--ink-secondary)', fontSize: '0.92rem' }}>
-            Puedes tener varias citas programadas a la vez y gestionarlas libremente.
+            Puedes tener varias citas programadas a la vez. Cancelación online disponible con al menos {minHours} h de antelación.
           </p>
         </div>
 
@@ -78,6 +79,21 @@ export default function MyAppointments({
           <span>Pedir otra cita</span>
         </button>
       </div>
+
+      {cancelError && (
+        <div
+          style={{
+            padding: '10px 14px',
+            borderRadius: 'var(--radius-sm)',
+            backgroundColor: '#F8EAE7',
+            border: '1px solid #DEC4BF',
+            color: 'var(--terracotta)',
+            fontSize: '0.88rem'
+          }}
+        >
+          {cancelError}
+        </div>
+      )}
 
       {/* Próximas citas activas */}
       <section>
@@ -99,6 +115,7 @@ export default function MyAppointments({
                 month: 'long'
               });
               const nombresSrv = (res.serviciosDetalle || []).map((s) => s.nombre).join(' + ');
+              const cancelCheck = canClientCancel(res.fecha, res.horaInicio, minHours);
 
               return (
                 <article
@@ -162,7 +179,11 @@ export default function MyAppointments({
                     </div>
                   </div>
 
-                  {confirmCancelId === res.id ? (
+                  {!cancelCheck.allowed ? (
+                    <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
+                      Faltan menos de {minHours} h. Para cancelar llama al {config?.telefono || '656 42 38 57'}.
+                    </div>
+                  ) : confirmCancelId === res.id ? (
                     <div
                       style={{
                         padding: 10,
@@ -182,7 +203,9 @@ export default function MyAppointments({
                           type="button"
                           className="btn btn-danger-outline btn-sm"
                           onClick={async () => {
-                            await onCancelReservation(res.id);
+                            setCancelError('');
+                            const r = await onCancelReservation(res.id);
+                            if (r && !r.success) setCancelError(r.message);
                             setConfirmCancelId(null);
                           }}
                         >
@@ -299,7 +322,11 @@ export default function MyAppointments({
                     color: 'var(--ink-secondary)'
                   }}
                 >
-                  {res.estado === 'cancelada' ? 'Cancelada' : 'Realizada'}
+                  {res.estado === 'cancelada'
+                    ? 'Cancelada'
+                    : res.estado === 'no_asistida'
+                    ? 'No asistida'
+                    : 'Realizada'}
                 </span>
               </div>
             ))}

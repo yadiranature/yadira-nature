@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Bell, CalendarCheck, Check, X } from 'lucide-react';
 
 export default function SlotFreedAlertModal({
@@ -8,6 +8,15 @@ export default function SlotFreedAlertModal({
   onMarkRead,
   onBookFromNotification
 }) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (

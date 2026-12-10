@@ -1,25 +1,39 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Lock, Phone, User, X } from 'lucide-react';
 
-export default function AuthModal({ isOpen, onClose, onLogin, onRegister }) {
+export default function AuthModal({ isOpen, onClose, onLogin, onRegister, onOpenLegal }) {
   const [mode, setMode] = useState('login');
   const [nombre, setNombre] = useState('');
   const [apellidos, setApellidos] = useState('');
   const [telefono, setTelefono] = useState('');
   const [password, setPassword] = useState('');
+  const [aceptaPrivacidad, setAceptaPrivacidad] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    if (mode === 'register' && !aceptaPrivacidad) {
+      setError('Debes marcar la casilla de aceptación de Privacidad y Condiciones para continuar.');
+      return;
+    }
     setLoading(true);
     const res =
       mode === 'login'
         ? await onLogin(telefono, password)
-        : await onRegister({ nombre, apellidos, telefono, password });
+        : await onRegister({ nombre, apellidos, telefono, password, aceptaPrivacidad });
     setLoading(false);
 
     if (res.success) {
@@ -30,7 +44,7 @@ export default function AuthModal({ isOpen, onClose, onLogin, onRegister }) {
   }
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Acceso de cuenta">
       <div className="modal-panel">
         <div
           style={{
@@ -88,17 +102,15 @@ export default function AuthModal({ isOpen, onClose, onLogin, onRegister }) {
                 <label className="field-label" htmlFor="auth-nombre">
                   Nombre
                 </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    id="auth-nombre"
-                    type="text"
-                    className="field-input"
-                    required
-                    value={nombre}
-                    onChange={(e) => setNombre(e.target.value)}
-                    placeholder="María"
-                  />
-                </div>
+                <input
+                  id="auth-nombre"
+                  type="text"
+                  className="field-input"
+                  required
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value)}
+                  placeholder="María"
+                />
               </div>
               <div>
                 <label className="field-label" htmlFor="auth-apellidos">
@@ -137,7 +149,7 @@ export default function AuthModal({ isOpen, onClose, onLogin, onRegister }) {
 
           <div>
             <label className="field-label" htmlFor="auth-pass">
-              Contraseña
+              Contraseña {mode === 'register' ? '(mínimo 6 caracteres)' : ''}
             </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Lock size={15} style={{ color: 'var(--ink-muted)' }} />
@@ -146,12 +158,69 @@ export default function AuthModal({ isOpen, onClose, onLogin, onRegister }) {
                 type="password"
                 className="field-input"
                 required
+                minLength={mode === 'register' ? 6 : 1}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
               />
             </div>
           </div>
+
+          {mode === 'register' && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 8,
+                fontSize: '0.82rem',
+                color: 'var(--ink-secondary)',
+                lineHeight: 1.45,
+                cursor: 'pointer'
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={aceptaPrivacidad}
+                onChange={(e) => setAceptaPrivacidad(e.target.checked)}
+                style={{ marginTop: 3 }}
+              />
+              <span>
+                He leído y acepto la{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal?.('privacidad')}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: 'var(--olive)',
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                    fontSize: 'inherit'
+                  }}
+                >
+                  Política de Privacidad (RGPD)
+                </button>{' '}
+                y las{' '}
+                <button
+                  type="button"
+                  onClick={() => onOpenLegal?.('condiciones')}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: 'var(--olive)',
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                    fontSize: 'inherit'
+                  }}
+                >
+                  Condiciones de Reserva
+                </button>
+                .
+              </span>
+            </label>
+          )}
 
           {error && (
             <div
