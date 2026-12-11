@@ -331,15 +331,17 @@ textarea {
 .salon-identity {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 22px;
 }
 
 .salon-avatar {
-  width: 78px;
-  height: 78px;
+  width: 124px;
+  height: 124px;
   border-radius: 999px;
   object-fit: cover;
-  border: 1px solid var(--border-hairline);
+  object-position: center 20%;
+  background-color: var(--bg-page);
+  border: 1.5px solid var(--border-hairline);
   flex-shrink: 0;
 }
 
@@ -886,12 +888,12 @@ textarea {
     margin-bottom: 18px;
   }
   .salon-identity {
-    gap: 12px;
-    align-items: flex-start;
+    gap: 14px;
+    align-items: center;
   }
   .salon-avatar {
-    width: 60px;
-    height: 60px;
+    width: 88px;
+    height: 88px;
   }
   .field-input,
   .field-select,
