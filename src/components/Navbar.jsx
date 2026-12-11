@@ -74,7 +74,7 @@ export default function Navbar({
           )}
         </nav>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="nav-actions" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {currentUser && (
             <button
               type="button"

@@ -22,7 +22,8 @@ import {
   Unlock,
   Upload,
   UserPlus,
-  Users
+  Users,
+  X
 } from 'lucide-react';
 import {
   formatDuration,
@@ -146,6 +147,21 @@ export default function AdminPanel({
   useEffect(() => {
     setCfgDraft(JSON.parse(JSON.stringify(config)));
   }, [config]);
+
+  useEffect(() => {
+    const anyModalOpen = Boolean(editingSrv || manualOpen || editingUser || blockingUser);
+    if (!anyModalOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setEditingSrv(null);
+        setManualOpen(false);
+        setEditingUser(null);
+        setBlockingUser(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editingSrv, manualOpen, editingUser, blockingUser]);
 
   // Excepciones y profesionales
   const [excForm, setExcForm] = useState({
@@ -496,147 +512,6 @@ export default function AdminPanel({
             </div>
           </div>
 
-          {manualOpen && (
-            <form
-              onSubmit={handleSaveManual}
-              className="surface-card"
-              style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}
-            >
-              <div style={{ fontWeight: 600 }}>
-                {manualMode === 'cita'
-                  ? `Añadir cita manual (${agendaDate})`
-                  : `Bloquear franja (${agendaDate})`}
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                  gap: 10
-                }}
-              >
-                <div>
-                  <label className="field-label">Hora de inicio</label>
-                  <input
-                    type="time"
-                    className="field-input tabular"
-                    value={manualHora}
-                    onChange={(e) => setManualHora(e.target.value)}
-                    required
-                  />
-                </div>
-
-                {manualMode === 'cita' ? (
-                  <>
-                    <div>
-                      <label className="field-label">Tratamiento</label>
-                      <select
-                        className="field-select"
-                        value={manualServiceId}
-                        onChange={(e) => setManualServiceId(e.target.value)}
-                      >
-                        {servicios.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.nombre} ({s.duracionAplicacion}+{s.duracionExposicion}+{s.duracionAcabado} min)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="field-label">Clienta registrada (opcional)</label>
-                      <select
-                        className="field-select"
-                        value={manualSelectedUserId}
-                        onChange={(e) => {
-                          const uid = e.target.value;
-                          setManualSelectedUserId(uid);
-                          const u = users.find((item) => item.id === uid);
-                          if (u) {
-                            setManualNombre(`${u.nombre} ${u.apellidos}`);
-                            setManualTel(u.telefono);
-                          }
-                        }}
-                      >
-                        <option value="">Nueva / sin cuenta</option>
-                        {users.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.nombre} {u.apellidos} ({u.telefono})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="field-label">Nombre de clienta</label>
-                      <input
-                        type="text"
-                        className="field-input"
-                        value={manualNombre}
-                        onChange={(e) => setManualNombre(e.target.value)}
-                        placeholder="Ej.: Ana López"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="field-label">Teléfono</label>
-                      <input
-                        type="tel"
-                        className="field-input tabular"
-                        value={manualTel}
-                        onChange={(e) => setManualTel(e.target.value)}
-                        placeholder="600 000 000"
-                        required
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <div>
-                    <label className="field-label">Duración del bloqueo (min)</label>
-                    <input
-                      type="number"
-                      min={10}
-                      max={480}
-                      step={5}
-                      className="field-input tabular"
-                      value={manualDuracionBloqueo}
-                      onChange={(e) => setManualDuracionBloqueo(e.target.value)}
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="field-label">
-                    {manualMode === 'cita' ? 'Nota (opcional)' : 'Motivo del bloqueo'}
-                  </label>
-                  <input
-                    type="text"
-                    className="field-input"
-                    value={manualNotas}
-                    onChange={(e) => setManualNotas(e.target.value)}
-                    placeholder={manualMode === 'cita' ? 'Observaciones' : 'Ej.: Descanso / Recado'}
-                  />
-                </div>
-              </div>
-
-              {manualFeedback && (
-                <div style={{ color: 'var(--terracotta)', fontSize: '0.86rem' }}>{manualFeedback}</div>
-              )}
-
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="submit" className="btn btn-primary btn-sm">
-                  <Check size={14} />
-                  <span>Guardar</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setManualOpen(false)}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </form>
-          )}
-
           {/* Timeline visual */}
           <div className="surface-card" style={{ padding: 20 }}>
             <h2 className="font-serif" style={{ margin: '0 0 14px', fontSize: '1.18rem', fontWeight: 500 }}>
@@ -649,6 +524,9 @@ export default function AdminPanel({
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="timeline-scroll-hint">
+                  Desliza horizontalmente para ver toda la jornada.
+                </div>
                 <div style={{ overflowX: 'auto', paddingBottom: 6 }}>
                   <div style={{ minWidth: 680 }}>
                     <div
@@ -838,6 +716,55 @@ export default function AdminPanel({
                             Nota: {res.notas}
                           </div>
                         )}
+                        {!res.esBloqueo && (res.tramosExposicion?.length > 0 || res.tramosActivos?.length > 0) && (() => {
+                          const sMin = timeToMinutes(res.horaInicio);
+                          const eMin = Math.max(sMin + 1, timeToMinutes(res.horaFin));
+                          const totMin = eMin - sMin;
+                          return (
+                            <div
+                              style={{
+                                position: 'relative',
+                                marginTop: 8,
+                                height: 8,
+                                width: '100%',
+                                maxWidth: 260,
+                                borderRadius: 999,
+                                overflow: 'hidden',
+                                backgroundColor: 'var(--bg-subtle)',
+                                border: '1px solid var(--border-hairline)'
+                              }}
+                              aria-label="Distribución de tramos activos y exposición"
+                            >
+                              {(res.tramosActivos || []).map((seg, i) => (
+                                <span
+                                  key={`ma-${i}`}
+                                  style={{
+                                    position: 'absolute',
+                                    top: 0,
+                                    bottom: 0,
+                                    left: `${((seg.startMin - sMin) / totMin) * 100}%`,
+                                    width: `${((seg.endMin - seg.startMin) / totMin) * 100}%`,
+                                    backgroundColor: 'var(--olive)'
+                                  }}
+                                />
+                              ))}
+                              {(res.tramosExposicion || []).map((seg, i) => (
+                                <span
+                                  key={`me-${i}`}
+                                  className="exposure-pattern"
+                                  style={{
+                                    position: 'absolute',
+                                    top: 0,
+                                    bottom: 0,
+                                    border: 'none',
+                                    left: `${((seg.startMin - sMin) / totMin) * 100}%`,
+                                    width: `${((seg.endMin - seg.startMin) / totMin) * 100}%`
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
@@ -893,188 +820,6 @@ export default function AdminPanel({
               <span>Añadir tratamiento</span>
             </button>
           </div>
-
-          {editingSrv && (
-            <form
-              onSubmit={handleSubmitServicio}
-              className="surface-card"
-              style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}
-            >
-              <h3 className="font-serif" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 500 }}>
-                {editingSrv === 'NEW' ? 'Nuevo tratamiento' : `Editando: ${srvForm.nombre}`}
-              </h3>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
-                <div>
-                  <label className="field-label">Nombre</label>
-                  <input
-                    type="text"
-                    className="field-input"
-                    required
-                    value={srvForm.nombre}
-                    onChange={(e) => setSrvForm({ ...srvForm, nombre: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="field-label">Categoría</label>
-                  <input
-                    type="text"
-                    className="field-input"
-                    required
-                    value={srvForm.categoria}
-                    onChange={(e) => setSrvForm({ ...srvForm, categoria: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="field-label">Precio (€)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    className="field-input tabular"
-                    required
-                    value={srvForm.precio}
-                    onChange={(e) => setSrvForm({ ...srvForm, precio: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="field-label">Orden en lista</label>
-                  <input
-                    type="number"
-                    min={1}
-                    className="field-input tabular"
-                    value={srvForm.orden || 1}
-                    onChange={(e) => setSrvForm({ ...srvForm, orden: Number(e.target.value) })}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="field-label">Descripción</label>
-                <input
-                  type="text"
-                  className="field-input"
-                  value={srvForm.descripcion}
-                  onChange={(e) => setSrvForm({ ...srvForm, descripcion: e.target.value })}
-                />
-              </div>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
-                <img
-                  src={sanitizeImageSrc(srvForm.imagenUrl, '/images/srv-tratamiento.jpg')}
-                  alt="Vista previa"
-                  style={{
-                    width: 60,
-                    height: 60,
-                    borderRadius: 10,
-                    objectFit: 'cover',
-                    border: '1px solid var(--border-hairline)'
-                  }}
-                />
-                <div style={{ flex: 1, minWidth: 200 }}>
-                  <label className="field-label">Foto predefinida</label>
-                  <select
-                    className="field-select"
-                    value={srvForm.imagenUrl.startsWith('data:') ? '' : srvForm.imagenUrl}
-                    onChange={(e) => setSrvForm({ ...srvForm, imagenUrl: e.target.value })}
-                  >
-                    {srvForm.imagenUrl.startsWith('data:') && <option value="">Foto propia subida</option>}
-                    {IMAGE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="field-label">O subir foto desde tu dispositivo</label>
-                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                    <Upload size={14} />
-                    <span>Subir imagen</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      style={{ display: 'none' }}
-                      onChange={handleUploadServicePhoto}
-                    />
-                  </label>
-                </div>
-              </div>
-              {srvUploadError && (
-                <div style={{ color: 'var(--terracotta)', fontSize: '0.84rem' }}>{srvUploadError}</div>
-              )}
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-                  gap: 12,
-                  padding: 14,
-                  backgroundColor: 'var(--bg-subtle)',
-                  borderRadius: 'var(--radius-sm)'
-                }}
-              >
-                <div>
-                  <label className="field-label">1. Aplicación (min · ocupada)</label>
-                  <input
-                    type="number"
-                    min={5}
-                    step={5}
-                    className="field-input tabular"
-                    required
-                    value={srvForm.duracionAplicacion}
-                    onChange={(e) => setSrvForm({ ...srvForm, duracionAplicacion: Number(e.target.value) })}
-                  />
-                </div>
-                <div>
-                  <label className="field-label">2. Exposición (min · hueco libre)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={5}
-                    className="field-input tabular"
-                    value={srvForm.duracionExposicion}
-                    onChange={(e) => setSrvForm({ ...srvForm, duracionExposicion: Number(e.target.value) })}
-                  />
-                </div>
-                <div>
-                  <label className="field-label">3. Lavado/Acabado (min · ocupada)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step={5}
-                    className="field-input tabular"
-                    value={srvForm.duracionAcabado}
-                    onChange={(e) => setSrvForm({ ...srvForm, duracionAcabado: Number(e.target.value) })}
-                  />
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                  <span className="field-label">Total en salón</span>
-                  <strong className="tabular" style={{ fontSize: '1.05rem' }}>
-                    {formatDuration(
-                      Number(srvForm.duracionAplicacion || 0) +
-                        Number(srvForm.duracionExposicion || 0) +
-                        Number(srvForm.duracionAcabado || 0)
-                    )}
-                  </strong>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="submit" className="btn btn-primary btn-sm">
-                  <Save size={14} />
-                  <span>Guardar tratamiento</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setEditingSrv(null)}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </form>
-          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {servicios.map((srv) => {
@@ -1497,98 +1242,98 @@ export default function AdminPanel({
                   cierre: '20:00'
                 };
                 return (
-                  <div
-                    key={key}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '110px 90px repeat(4, minmax(90px, 1fr))',
-                      gap: 8,
-                      alignItems: 'center',
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--bg-subtle)',
-                      overflowX: 'auto'
-                    }}
-                  >
-                    <strong style={{ fontSize: '0.88rem' }}>{label}</strong>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}>
+                  <div key={key} className="schedule-day-row">
+                    <div className="schedule-day-head">
+                      <strong style={{ fontSize: '0.9rem', alignSelf: 'center' }}>{label}</strong>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', alignSelf: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(day.abierto)}
+                          onChange={(e) =>
+                            setCfgDraft({
+                              ...cfgDraft,
+                              horariosSemanales: {
+                                ...cfgDraft.horariosSemanales,
+                                [key]: { ...day, abierto: e.target.checked }
+                              }
+                            })
+                          }
+                        />
+                        Abierto
+                      </label>
+                    </div>
+                    <div className="schedule-time-field">
+                      <label>Apertura</label>
                       <input
-                        type="checkbox"
-                        checked={Boolean(day.abierto)}
+                        type="time"
+                        disabled={!day.abierto}
+                        className="field-input tabular"
+                        value={day.apertura || '09:30'}
                         onChange={(e) =>
                           setCfgDraft({
                             ...cfgDraft,
                             horariosSemanales: {
                               ...cfgDraft.horariosSemanales,
-                              [key]: { ...day, abierto: e.target.checked }
+                              [key]: { ...day, apertura: e.target.value }
                             }
                           })
                         }
                       />
-                      Abierto
-                    </label>
-                    <input
-                      type="time"
-                      disabled={!day.abierto}
-                      className="field-input tabular"
-                      value={day.apertura || '09:30'}
-                      onChange={(e) =>
-                        setCfgDraft({
-                          ...cfgDraft,
-                          horariosSemanales: {
-                            ...cfgDraft.horariosSemanales,
-                            [key]: { ...day, apertura: e.target.value }
-                          }
-                        })
-                      }
-                    />
-                    <input
-                      type="time"
-                      disabled={!day.abierto}
-                      className="field-input tabular"
-                      title="Inicio pausa mediodía (opcional)"
-                      value={day.pausaInicio || ''}
-                      onChange={(e) =>
-                        setCfgDraft({
-                          ...cfgDraft,
-                          horariosSemanales: {
-                            ...cfgDraft.horariosSemanales,
-                            [key]: { ...day, pausaInicio: e.target.value || null }
-                          }
-                        })
-                      }
-                    />
-                    <input
-                      type="time"
-                      disabled={!day.abierto}
-                      className="field-input tabular"
-                      title="Fin pausa mediodía (opcional)"
-                      value={day.pausaFin || ''}
-                      onChange={(e) =>
-                        setCfgDraft({
-                          ...cfgDraft,
-                          horariosSemanales: {
-                            ...cfgDraft.horariosSemanales,
-                            [key]: { ...day, pausaFin: e.target.value || null }
-                          }
-                        })
-                      }
-                    />
-                    <input
-                      type="time"
-                      disabled={!day.abierto}
-                      className="field-input tabular"
-                      value={day.cierre || '20:00'}
-                      onChange={(e) =>
-                        setCfgDraft({
-                          ...cfgDraft,
-                          horariosSemanales: {
-                            ...cfgDraft.horariosSemanales,
-                            [key]: { ...day, cierre: e.target.value }
-                          }
-                        })
-                      }
-                    />
+                    </div>
+                    <div className="schedule-time-field">
+                      <label>Pausa inicio</label>
+                      <input
+                        type="time"
+                        disabled={!day.abierto}
+                        className="field-input tabular"
+                        value={day.pausaInicio || ''}
+                        onChange={(e) =>
+                          setCfgDraft({
+                            ...cfgDraft,
+                            horariosSemanales: {
+                              ...cfgDraft.horariosSemanales,
+                              [key]: { ...day, pausaInicio: e.target.value || null }
+                            }
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="schedule-time-field">
+                      <label>Pausa fin</label>
+                      <input
+                        type="time"
+                        disabled={!day.abierto}
+                        className="field-input tabular"
+                        value={day.pausaFin || ''}
+                        onChange={(e) =>
+                          setCfgDraft({
+                            ...cfgDraft,
+                            horariosSemanales: {
+                              ...cfgDraft.horariosSemanales,
+                              [key]: { ...day, pausaFin: e.target.value || null }
+                            }
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="schedule-time-field">
+                      <label>Cierre</label>
+                      <input
+                        type="time"
+                        disabled={!day.abierto}
+                        className="field-input tabular"
+                        value={day.cierre || '20:00'}
+                        onChange={(e) =>
+                          setCfgDraft({
+                            ...cfgDraft,
+                            horariosSemanales: {
+                              ...cfgDraft.horariosSemanales,
+                              [key]: { ...day, cierre: e.target.value }
+                            }
+                          })
+                        }
+                      />
+                    </div>
                   </div>
                 );
               })}
@@ -1916,20 +1661,26 @@ export default function AdminPanel({
       {subTab === 'clientas' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="surface-card" style={{ padding: 18 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', marginBottom: 14 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 14 }}>
               <input
                 type="search"
                 className="field-input"
-                style={{ maxWidth: 300 }}
+                style={{ maxWidth: 360 }}
                 placeholder="Buscar clienta por nombre o teléfono..."
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
               />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                  gap: 8,
+                  alignItems: 'center'
+                }}
+              >
                 <input
                   type="text"
                   className="field-input"
-                  style={{ width: 130 }}
                   placeholder="Nombre"
                   value={newUserForm.nombre}
                   onChange={(e) => setNewUserForm({ ...newUserForm, nombre: e.target.value })}
@@ -1937,7 +1688,6 @@ export default function AdminPanel({
                 <input
                   type="text"
                   className="field-input"
-                  style={{ width: 140 }}
                   placeholder="Apellidos"
                   value={newUserForm.apellidos}
                   onChange={(e) => setNewUserForm({ ...newUserForm, apellidos: e.target.value })}
@@ -1945,7 +1695,6 @@ export default function AdminPanel({
                 <input
                   type="tel"
                   className="field-input tabular"
-                  style={{ width: 130 }}
                   placeholder="Teléfono"
                   value={newUserForm.telefono}
                   onChange={(e) => setNewUserForm({ ...newUserForm, telefono: e.target.value })}
@@ -1953,6 +1702,7 @@ export default function AdminPanel({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
+                  style={{ height: 42 }}
                   onClick={async () => {
                     const res = await onAddUser(newUserForm);
                     if (res.success) {
@@ -1972,134 +1722,6 @@ export default function AdminPanel({
             {userFeedback && (
               <div style={{ marginBottom: 12, fontSize: '0.86rem', color: 'var(--olive)' }}>
                 {userFeedback}
-              </div>
-            )}
-
-            {editingUser && (
-              <div
-                style={{
-                  padding: 14,
-                  marginBottom: 14,
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'var(--bg-subtle)',
-                  border: '1px solid var(--border-hairline)',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: 8,
-                  alignItems: 'center'
-                }}
-              >
-                <input
-                  type="text"
-                  className="field-input"
-                  style={{ maxWidth: 150 }}
-                  value={editingUser.nombre}
-                  onChange={(e) => setEditingUser({ ...editingUser, nombre: e.target.value })}
-                />
-                <input
-                  type="text"
-                  className="field-input"
-                  style={{ maxWidth: 170 }}
-                  value={editingUser.apellidos}
-                  onChange={(e) => setEditingUser({ ...editingUser, apellidos: e.target.value })}
-                />
-                <input
-                  type="tel"
-                  className="field-input tabular"
-                  style={{ maxWidth: 140 }}
-                  value={editingUser.telefono}
-                  onChange={(e) => setEditingUser({ ...editingUser, telefono: e.target.value })}
-                />
-                <select
-                  className="field-select"
-                  style={{ maxWidth: 130 }}
-                  value={editingUser.rol}
-                  onChange={(e) => setEditingUser({ ...editingUser, rol: e.target.value })}
-                >
-                  <option value="cliente">Clienta</option>
-                  <option value="admin">Admin</option>
-                </select>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={async () => {
-                    const res = await onUpdateUser(editingUser.id, editingUser);
-                    if (res.success) {
-                      setEditingUser(null);
-                      setUserFeedback('Datos de clienta actualizados.');
-                    } else {
-                      setUserFeedback(res.message);
-                    }
-                  }}
-                >
-                  Guardar
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setEditingUser(null)}
-                >
-                  Cancelar
-                </button>
-              </div>
-            )}
-
-            {blockingUser && (
-              <div
-                style={{
-                  padding: 14,
-                  marginBottom: 14,
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: '#F8EAE7',
-                  border: '1px solid #DEC4BF',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: 10
-                }}
-              >
-                <span style={{ fontSize: '0.88rem' }}>
-                  Bloquear a <strong>{blockingUser.nombre}</strong> durante:
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  className="field-input tabular"
-                  style={{ width: 80 }}
-                  value={blockDays}
-                  onChange={(e) => setBlockDays(e.target.value)}
-                />
-                <span>días · Motivo:</span>
-                <input
-                  type="text"
-                  className="field-input"
-                  style={{ maxWidth: 240 }}
-                  value={blockReason}
-                  onChange={(e) => setBlockReason(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-danger-outline btn-sm"
-                  onClick={async () => {
-                    await onBlockUser({
-                      userId: blockingUser.id,
-                      telefono: blockingUser.telefono,
-                      dias: blockDays,
-                      motivo: blockReason
-                    });
-                    setBlockingUser(null);
-                  }}
-                >
-                  Confirmar bloqueo
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setBlockingUser(null)}
-                >
-                  Cancelar
-                </button>
               </div>
             )}
 
@@ -2256,6 +1878,577 @@ export default function AdminPanel({
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: EDITAR / AÑADIR TRATAMIENTO Y TIEMPOS DE EXPOSICIÓN */}
+      {editingSrv && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar tratamiento y tiempos de exposición"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingSrv(null);
+          }}
+        >
+          <form onSubmit={handleSubmitServicio} className="modal-panel modal-panel-wide">
+            <div className="modal-header-sticky">
+              <h3 className="font-serif" style={{ margin: 0, fontSize: '1.22rem', fontWeight: 500 }}>
+                {editingSrv === 'NEW' ? 'Nuevo tratamiento' : `Editar: ${srvForm.nombre}`}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setEditingSrv(null)}
+                aria-label="Cerrar editor"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                <div>
+                  <label className="field-label">Nombre</label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    required
+                    value={srvForm.nombre}
+                    onChange={(e) => setSrvForm({ ...srvForm, nombre: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Categoría</label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    required
+                    value={srvForm.categoria}
+                    onChange={(e) => setSrvForm({ ...srvForm, categoria: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Precio (€)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    className="field-input tabular"
+                    required
+                    value={srvForm.precio}
+                    onChange={(e) => setSrvForm({ ...srvForm, precio: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Orden en lista</label>
+                  <input
+                    type="number"
+                    min={1}
+                    className="field-input tabular"
+                    value={srvForm.orden || 1}
+                    onChange={(e) => setSrvForm({ ...srvForm, orden: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="field-label">Descripción</label>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={srvForm.descripcion}
+                  onChange={(e) => setSrvForm({ ...srvForm, descripcion: e.target.value })}
+                />
+              </div>
+
+              {/* Bloque visual de los 3 tiempos */}
+              <div
+                style={{
+                  padding: 14,
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderRadius: 'var(--radius-md)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 6 }}>
+                  <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Tiempos en 3 fases</span>
+                  <span className="tabular" style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
+                    Estancia total:{' '}
+                    <strong style={{ color: 'var(--ink-primary)' }}>
+                      {formatDuration(
+                        Number(srvForm.duracionAplicacion || 0) +
+                          Number(srvForm.duracionExposicion || 0) +
+                          Number(srvForm.duracionAcabado || 0)
+                      )}
+                    </strong>
+                  </span>
+                </div>
+
+                {/* Barra proporcional en vivo */}
+                {(() => {
+                  const app = Math.max(0, Number(srvForm.duracionAplicacion || 0));
+                  const exp = Math.max(0, Number(srvForm.duracionExposicion || 0));
+                  const aca = Math.max(0, Number(srvForm.duracionAcabado || 0));
+                  const tot = Math.max(1, app + exp + aca);
+                  return (
+                    <div>
+                      <div
+                        style={{
+                          height: 12,
+                          borderRadius: 999,
+                          overflow: 'hidden',
+                          display: 'flex',
+                          border: '1px solid var(--border-hairline)',
+                          backgroundColor: 'var(--bg-surface)'
+                        }}
+                      >
+                        <div style={{ width: `${(app / tot) * 100}%`, backgroundColor: 'var(--olive)' }} />
+                        {exp > 0 && (
+                          <div className="exposure-pattern" style={{ width: `${(exp / tot) * 100}%`, border: 'none' }} />
+                        )}
+                        {aca > 0 && (
+                          <div style={{ width: `${(aca / tot) * 100}%`, backgroundColor: '#5B7054' }} />
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6, fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
+                        <span>Aplicación: {app}m (ocupada)</span>
+                        <span>Exposición: {exp}m (libre)</span>
+                        <span>Lavado/Acabado: {aca}m (ocupada)</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                  <div>
+                    <label className="field-label">1. Aplicación (min)</label>
+                    <input
+                      type="number"
+                      min={5}
+                      step={5}
+                      className="field-input tabular"
+                      required
+                      value={srvForm.duracionAplicacion}
+                      onChange={(e) => setSrvForm({ ...srvForm, duracionAplicacion: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">2. Exposición libre (min)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={5}
+                      className="field-input tabular"
+                      value={srvForm.duracionExposicion}
+                      onChange={(e) => setSrvForm({ ...srvForm, duracionExposicion: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">3. Lavado/Acabado (min)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={5}
+                      className="field-input tabular"
+                      value={srvForm.duracionAcabado}
+                      onChange={(e) => setSrvForm({ ...srvForm, duracionAcabado: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                <img
+                  src={sanitizeImageSrc(srvForm.imagenUrl, '/images/srv-tratamiento.jpg')}
+                  alt="Vista previa"
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: 10,
+                    objectFit: 'cover',
+                    border: '1px solid var(--border-hairline)'
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 180 }}>
+                  <label className="field-label">Foto predefinida</label>
+                  <select
+                    className="field-select"
+                    value={srvForm.imagenUrl.startsWith('data:') ? '' : srvForm.imagenUrl}
+                    onChange={(e) => setSrvForm({ ...srvForm, imagenUrl: e.target.value })}
+                  >
+                    {srvForm.imagenUrl.startsWith('data:') && <option value="">Foto propia subida</option>}
+                    {IMAGE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label">O subir foto propia</label>
+                  <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} />
+                    <span>Subir imagen</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={handleUploadServicePhoto}
+                    />
+                  </label>
+                </div>
+              </div>
+              {srvUploadError && (
+                <div style={{ color: 'var(--terracotta)', fontSize: '0.84rem' }}>{srvUploadError}</div>
+              )}
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 4 }}>
+                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                  <Save size={15} />
+                  <span>Guardar tratamiento</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setEditingSrv(null)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: NUEVA CITA MANUAL / BLOQUEAR FRANJA */}
+      {manualOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nueva cita manual o bloqueo"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setManualOpen(false);
+          }}
+        >
+          <form onSubmit={handleSaveManual} className="modal-panel modal-panel-wide">
+            <div className="modal-header-sticky">
+              <h3 className="font-serif" style={{ margin: 0, fontSize: '1.22rem', fontWeight: 500 }}>
+                {manualMode === 'cita'
+                  ? `Nueva cita manual (${agendaDate})`
+                  : `Bloquear franja (${agendaDate})`}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setManualOpen(false)}
+                aria-label="Cerrar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+                <div>
+                  <label className="field-label">Hora de inicio</label>
+                  <input
+                    type="time"
+                    className="field-input tabular"
+                    value={manualHora}
+                    onChange={(e) => setManualHora(e.target.value)}
+                    required
+                  />
+                </div>
+
+                {manualMode === 'cita' ? (
+                  <>
+                    <div>
+                      <label className="field-label">Tratamiento</label>
+                      <select
+                        className="field-select"
+                        value={manualServiceId}
+                        onChange={(e) => setManualServiceId(e.target.value)}
+                      >
+                        {servicios.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.nombre} ({s.duracionAplicacion}+{s.duracionExposicion}+{s.duracionAcabado} min)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="field-label">Clienta registrada (opcional)</label>
+                      <select
+                        className="field-select"
+                        value={manualSelectedUserId}
+                        onChange={(e) => {
+                          const uid = e.target.value;
+                          setManualSelectedUserId(uid);
+                          const u = users.find((item) => item.id === uid);
+                          if (u) {
+                            setManualNombre(`${u.nombre} ${u.apellidos}`);
+                            setManualTel(u.telefono);
+                          }
+                        }}
+                      >
+                        <option value="">Nueva / sin cuenta</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.nombre} {u.apellidos} ({u.telefono})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="field-label">Nombre de clienta</label>
+                      <input
+                        type="text"
+                        className="field-input"
+                        value={manualNombre}
+                        onChange={(e) => setManualNombre(e.target.value)}
+                        placeholder="Ej.: Ana López"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="field-label">Teléfono</label>
+                      <input
+                        type="tel"
+                        className="field-input tabular"
+                        value={manualTel}
+                        onChange={(e) => setManualTel(e.target.value)}
+                        placeholder="600 000 000"
+                        required
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <label className="field-label">Duración del bloqueo (min)</label>
+                    <input
+                      type="number"
+                      min={10}
+                      max={480}
+                      step={5}
+                      className="field-input tabular"
+                      value={manualDuracionBloqueo}
+                      onChange={(e) => setManualDuracionBloqueo(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="field-label">
+                    {manualMode === 'cita' ? 'Nota (opcional)' : 'Motivo del bloqueo'}
+                  </label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    value={manualNotas}
+                    onChange={(e) => setManualNotas(e.target.value)}
+                    placeholder={manualMode === 'cita' ? 'Observaciones' : 'Ej.: Descanso / Recado'}
+                  />
+                </div>
+              </div>
+
+              {manualFeedback && (
+                <div style={{ color: 'var(--terracotta)', fontSize: '0.86rem' }}>{manualFeedback}</div>
+              )}
+
+              <div style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
+                <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+                  <Check size={15} />
+                  <span>Guardar</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setManualOpen(false)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: EDITAR CLIENTA */}
+      {editingUser && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Editar clienta"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditingUser(null);
+          }}
+        >
+          <div className="modal-panel">
+            <div className="modal-header-sticky">
+              <h3 className="font-serif" style={{ margin: 0, fontSize: '1.22rem', fontWeight: 500 }}>
+                Editar clienta
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setEditingUser(null)}
+                aria-label="Cerrar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label className="field-label">Nombre</label>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={editingUser.nombre}
+                  onChange={(e) => setEditingUser({ ...editingUser, nombre: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="field-label">Apellidos</label>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={editingUser.apellidos}
+                  onChange={(e) => setEditingUser({ ...editingUser, apellidos: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="field-label">Teléfono</label>
+                <input
+                  type="tel"
+                  className="field-input tabular"
+                  value={editingUser.telefono}
+                  onChange={(e) => setEditingUser({ ...editingUser, telefono: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="field-label">Rol</label>
+                <select
+                  className="field-select"
+                  value={editingUser.rol}
+                  onChange={(e) => setEditingUser({ ...editingUser, rol: e.target.value })}
+                >
+                  <option value="cliente">Clienta</option>
+                  <option value="admin">Administradora</option>
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={async () => {
+                    const res = await onUpdateUser(editingUser.id, editingUser);
+                    if (res.success) {
+                      setEditingUser(null);
+                      setUserFeedback('Datos de clienta actualizados.');
+                    } else {
+                      setUserFeedback(res.message);
+                    }
+                  }}
+                >
+                  <Save size={15} />
+                  <span>Guardar cambios</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setEditingUser(null)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BLOQUEAR CLIENTA */}
+      {blockingUser && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bloquear clienta temporalmente"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBlockingUser(null);
+          }}
+        >
+          <div className="modal-panel">
+            <div className="modal-header-sticky">
+              <h3 className="font-serif" style={{ margin: 0, fontSize: '1.22rem', fontWeight: 500 }}>
+                Bloquear a {blockingUser.nombre}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setBlockingUser(null)}
+                aria-label="Cerrar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label className="field-label">Duración del bloqueo (días)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  className="field-input tabular"
+                  value={blockDays}
+                  onChange={(e) => setBlockDays(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="field-label">Motivo visible</label>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={blockReason}
+                  onChange={(e) => setBlockReason(e.target.value)}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-danger-outline"
+                  style={{ flex: 1 }}
+                  onClick={async () => {
+                    await onBlockUser({
+                      userId: blockingUser.id,
+                      telefono: blockingUser.telefono,
+                      dias: blockDays,
+                      motivo: blockReason
+                    });
+                    setBlockingUser(null);
+                  }}
+                >
+                  <Lock size={15} />
+                  <span>Confirmar bloqueo</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setBlockingUser(null)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

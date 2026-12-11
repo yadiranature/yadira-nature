@@ -91,6 +91,7 @@ html {
   background-color: var(--bg-page);
   color: var(--ink-primary);
   font-family: var(--font-sans);
+  overflow-x: hidden;
 }
 
 body {
@@ -99,6 +100,7 @@ body {
   color: var(--ink-primary);
   line-height: 1.5;
   min-height: 100vh;
+  overflow-x: hidden;
 }
 
 img {
@@ -700,12 +702,12 @@ textarea {
   border: 1px solid var(--border-strong);
 }
 
-/* Modales limpios */
+/* Modales limpios (centrados en escritorio, hoja inferior en móvil) */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background-color: rgba(34, 37, 31, 0.45);
+  background-color: rgba(34, 37, 31, 0.48);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -714,8 +716,8 @@ textarea {
 
 .modal-panel {
   width: 100%;
-  max-width: 460px;
-  max-height: 90vh;
+  max-width: 480px;
+  max-height: 90dvh;
   overflow-y: auto;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
@@ -724,32 +726,199 @@ textarea {
 }
 
 .modal-panel-wide {
-  max-width: 620px;
+  max-width: 640px;
+}
+
+.modal-header-sticky {
+  position: sticky;
+  top: -24px;
+  z-index: 5;
+  margin: -24px -24px 16px;
+  padding: 18px 24px 14px;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Barra fija inferior en móvil durante la reserva */
+.mobile-booking-bar {
+  display: none;
+}
+
+/* Fila de horarios semanales adaptable */
+.schedule-day-row {
+  display: grid;
+  grid-template-columns: 112px 92px repeat(4, minmax(96px, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+}
+
+.schedule-day-head {
+  display: contents;
+}
+
+.schedule-time-field label {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  margin-bottom: 3px;
+}
+
+.timeline-scroll-hint {
+  display: none;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  margin-bottom: 8px;
 }
 
 /* Responsive */
 @media (max-width: 900px) {
   .booking-grid {
     grid-template-columns: 1fr;
+    padding-bottom: 92px;
   }
   .ticket-card {
     position: static;
   }
+  .mobile-booking-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background-color: var(--bg-surface);
+    border-top: 1px solid var(--border-strong);
+  }
+  .schedule-day-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 10px;
+  }
+  .schedule-day-head {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .timeline-scroll-hint {
+    display: block;
+  }
 }
 
 @media (max-width: 640px) {
+  .container-editorial {
+    padding: 0 14px;
+  }
   .nav-inner {
     flex-wrap: wrap;
-    padding: 10px 0;
+    padding: 10px 0 8px;
+    gap: 10px;
+  }
+  .nav-actions {
+    margin-left: auto;
+  }
+  .nav-tabs {
+    order: 3;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-hairline);
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .nav-tab {
+    flex: 1;
+    justify-content: center;
+    padding: 9px 10px;
+    font-size: 0.84rem;
+    min-height: 40px;
+  }
+  .category-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 4px;
+  }
+  .category-pills::-webkit-scrollbar,
+  .date-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .category-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 8px 14px;
   }
   .date-strip {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: flex;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 8px;
+    padding-bottom: 2px;
+  }
+  .date-pill {
+    flex: 0 0 74px;
+    padding: 10px 6px;
+  }
+  .service-card {
+    padding: 12px;
+    gap: 12px;
+  }
+  .service-thumb {
+    width: 60px;
+    height: 60px;
   }
   .salon-header-card {
     padding: 16px;
+    margin-top: 14px;
+    margin-bottom: 18px;
+  }
+  .salon-identity {
+    gap: 12px;
+    align-items: flex-start;
   }
   .salon-avatar {
-    width: 64px;
-    height: 64px;
+    width: 60px;
+    height: 60px;
+  }
+  .field-input,
+  .field-select,
+  .field-textarea {
+    font-size: 16px;
+  }
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .modal-panel,
+  .modal-panel-wide {
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 18px 18px 0 0;
+    border-bottom: none;
+    padding: 18px 16px 24px;
+  }
+  .modal-header-sticky {
+    top: -18px;
+    margin: -18px -16px 14px;
+    padding: 14px 16px 12px;
+  }
+  .cookie-banner {
+    left: 10px;
+    right: 10px;
+    bottom: 72px;
+    padding: 14px;
   }
 }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BellPlus,
   Calendar,
@@ -88,6 +88,7 @@ export default function BookingFlow({
   const [notas, setNotas] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const ticketRef = useRef(null);
 
   const selectedServices = useMemo(
     () => activeServices.filter((s) => selectedServiceIds.includes(s.id)),
@@ -458,7 +459,7 @@ export default function BookingFlow({
       </div>
 
       {/* COLUMNA DERECHA: Ticket resumen "Tu cita" */}
-      <aside className="surface-card ticket-card" aria-label="Resumen de tu cita">
+      <aside ref={ticketRef} className="surface-card ticket-card" aria-label="Resumen de tu cita">
         <h2 className="ticket-title">Tu cita</h2>
 
         {selectedServices.length === 0 ? (
@@ -690,6 +691,29 @@ export default function BookingFlow({
           Podrás consultar o cancelar tus citas desde la pestaña «Mis citas».
         </p>
       </aside>
+
+      {/* Barra fija inferior en móvil */}
+      {selectedServices.length > 0 && (
+        <div className="mobile-booking-bar" aria-label="Acceso rápido a tu cita">
+          <div style={{ minWidth: 0 }}>
+            <div className="tabular" style={{ fontWeight: 600, fontSize: '0.94rem' }}>
+              {totalPrice.toFixed(0)} € · {formatDuration(previewSegments?.duracionTotal || 0)}
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {selectedSlot
+                ? `${selectedDate} · ${selectedSlot.horaInicio}`
+                : `${selectedServices.length} ${selectedServices.length === 1 ? 'tratamiento' : 'tratamientos'} · elige hora`}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => ticketRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            {selectedSlot ? 'Ir a confirmar' : 'Ver tu cita'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
