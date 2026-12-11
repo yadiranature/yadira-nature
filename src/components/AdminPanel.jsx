@@ -148,21 +148,6 @@ export default function AdminPanel({
     setCfgDraft(JSON.parse(JSON.stringify(config)));
   }, [config]);
 
-  useEffect(() => {
-    const anyModalOpen = Boolean(editingSrv || manualOpen || editingUser || blockingUser);
-    if (!anyModalOpen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        setEditingSrv(null);
-        setManualOpen(false);
-        setEditingUser(null);
-        setBlockingUser(null);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [editingSrv, manualOpen, editingUser, blockingUser]);
-
   // Excepciones y profesionales
   const [excForm, setExcForm] = useState({
     fecha: formatLocalDate(new Date()),
@@ -183,6 +168,21 @@ export default function AdminPanel({
   const [blockDays, setBlockDays] = useState(14);
   const [blockReason, setBlockReason] = useState('No asistencia sin aviso previo');
   const [userFeedback, setUserFeedback] = useState('');
+
+  useEffect(() => {
+    const anyModalOpen = Boolean(editingSrv || manualOpen || editingUser || blockingUser);
+    if (!anyModalOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setEditingSrv(null);
+        setManualOpen(false);
+        setEditingUser(null);
+        setBlockingUser(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editingSrv, manualOpen, editingUser, blockingUser]);
 
   const activePros = useMemo(
     () => (profesionales || []).filter((p) => p.activo !== false),
