@@ -256,12 +256,31 @@ BEGIN
         FOR v_pro IN
             SELECT id FROM public.profesionales WHERE activo = TRUE ORDER BY orden ASC
         LOOP
-            v_start := v_open_min;
-            WHILE v_start < v_close_min LOOP
+            FOR v_start IN
+                SELECT DISTINCT cand_min
+                FROM (
+                    SELECT generate_series(v_open_min, v_close_min - 1, v_step) AS cand_min
+                    UNION
+                    SELECT (seg->>'startMin')::INT AS cand_min
+                    FROM public.reservas r,
+                         jsonb_array_elements(COALESCE(r.tramos_exposicion, '[]'::jsonb)) AS seg
+                    WHERE r.fecha = p_fecha
+                      AND r.estado IN ('confirmada', 'bloqueada')
+                      AND (r.profesional_id IS NULL OR r.profesional_id = v_pro.id)
+                    UNION
+                    SELECT (seg->>'endMin')::INT AS cand_min
+                    FROM public.reservas r,
+                         jsonb_array_elements(COALESCE(r.tramos_activos, '[]'::jsonb)) AS seg
+                    WHERE r.fecha = p_fecha
+                      AND r.estado IN ('confirmada', 'bloqueada')
+                      AND (r.profesional_id IS NULL OR r.profesional_id = v_pro.id)
+                ) all_cands
+                WHERE cand_min >= v_open_min AND cand_min < v_close_min
+                ORDER BY cand_min ASC
+            LOOP
                 -- Preferencia horaria
                 IF (v_wl.preferencia_horaria = 'manana' AND v_start >= 840) OR
                    (v_wl.preferencia_horaria = 'tarde' AND v_start < 840) THEN
-                    v_start := v_start + v_step;
                     CONTINUE;
                 END IF;
 
@@ -321,8 +340,6 @@ BEGIN
                         EXIT;
                     END IF;
                 END IF;
-
-                v_start := v_start + v_step;
             END LOOP;
 
             IF v_found_slot IS NOT NULL THEN EXIT; END IF;

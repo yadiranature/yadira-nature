@@ -206,4 +206,40 @@ describe('Motor de horarios con tiempos de exposición', () => {
     expect(slot1000).toBeDefined();
     expect(slot1000.profesionalId).toBe('pro-2');
   });
+
+  it('propone el minuto exacto de inicio de exposición (10:20) aunque la rejilla sea cada 15 min', () => {
+    // Tinte a las 10:00 -> app 10:00-10:20, exp 10:20-10:55 (35 min), acabado 10:55-11:20
+    const segsTinte = buildAppointmentSegments(timeToMinutes('10:00'), [SERVICIO_TINTE]);
+    const reservas = [
+      {
+        id: 'res-tinte-exacto',
+        profesionalId: 'yadira',
+        fecha: '2026-12-14',
+        horaInicio: segsTinte.horaInicio,
+        horaFin: segsTinte.horaFin,
+        tramosActivos: segsTinte.tramosActivos,
+        tramosExposicion: segsTinte.tramosExposicion,
+        estado: 'confirmada'
+      }
+    ];
+
+    const slots = getAvailableSlots({
+      dateStr: '2026-12-14',
+      selectedServices: [SERVICIO_CORTE],
+      profesionalId: 'yadira',
+      profesionales: [{ id: 'yadira', nombre: 'Yadira', activo: true }],
+      reservations: reservas,
+      config: BASE_CONFIG, // intervaloMinutos: 15
+      nowDate: new Date(2026, 11, 14, 8, 0, 0)
+    });
+
+    const slot1020 = slots.find((s) => s.horaInicio === '10:20');
+    expect(slot1020).toBeDefined();
+    expect(slot1020.fitsInsideExposureGap).toBe(true);
+
+    // También debe proponer el minuto exacto tras terminar el acabado (11:20)
+    const slot1120 = slots.find((s) => s.horaInicio === '11:20');
+    expect(slot1120).toBeDefined();
+    expect(slot1120.fitsInsideExposureGap).toBe(false);
+  });
 });

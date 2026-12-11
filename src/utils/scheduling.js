@@ -335,9 +335,34 @@ export function getAvailableSlots({
 
   const prosToCheck = targetPros.length > 0 ? targetPros : [{ id: null, nombre: 'Yadira' }];
 
+  // Inicios exactos de exposición y fin de tramos activos de citas existentes en ese día
+  const sameDayActive = (reservations || []).filter(
+    (r) => r.fecha === dateStr && (r.estado === 'confirmada' || r.estado === 'bloqueada')
+  );
+  const dynamicStarts = [];
+  for (const r of sameDayActive) {
+    for (const exp of getReservationExposureSegments(r)) {
+      dynamicStarts.push(exp.startMin);
+    }
+    for (const act of getReservationActiveSegments(r)) {
+      dynamicStarts.push(act.endMin);
+    }
+  }
+
   const slots = [];
   for (const w of windows) {
+    const candidateSet = new Set();
     for (let startMin = w.start; startMin < w.end; startMin += step) {
+      candidateSet.add(startMin);
+    }
+    for (const dynMin of dynamicStarts) {
+      if (dynMin >= w.start && dynMin < w.end) {
+        candidateSet.add(dynMin);
+      }
+    }
+    const candidates = Array.from(candidateSet).sort((a, b) => a - b);
+
+    for (const startMin of candidates) {
       let chosen = null;
       for (const pro of prosToCheck) {
         const res = canPlaceAppointment({
