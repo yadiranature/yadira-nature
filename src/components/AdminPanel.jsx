@@ -1177,11 +1177,29 @@ export default function AdminPanel({
                 type="number"
                 min={0}
                 className="field-input tabular"
-                value={cfgDraft.numResenas || 24}
+                value={cfgDraft.numResenas ?? 24}
                 onChange={(e) => setCfgDraft({ ...cfgDraft, numResenas: Number(e.target.value) })}
               />
             </div>
           </div>
+
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              fontSize: '0.88rem',
+              color: 'var(--ink-secondary)',
+              cursor: 'pointer'
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={cfgDraft.mostrarValoracion !== false}
+              onChange={(e) => setCfgDraft({ ...cfgDraft, mostrarValoracion: e.target.checked })}
+            />
+            <span>Mostrar valoración y enlace a reseñas de Google en la cabecera</span>
+          </label>
 
           <div>
             <label className="field-label">Descripción breve bajo el título</label>

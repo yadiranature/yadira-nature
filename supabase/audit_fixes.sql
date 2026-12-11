@@ -375,3 +375,46 @@ EXCEPTION
         RETURN jsonb_build_object('success', FALSE, 'message', SQLERRM);
 END;
 $$;
+
+-- 4. Control de visibilidad de valoración manual en cabecera
+ALTER TABLE public.salon_config
+    ADD COLUMN IF NOT EXISTS mostrar_valoracion BOOLEAN NOT NULL DEFAULT TRUE;
+
+CREATE OR REPLACE FUNCTION public.yn_admin_save_config(p_token TEXT, p_cfg JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, private, extensions, pg_temp
+AS $$
+BEGIN
+    PERFORM private.require_admin(p_token);
+
+    UPDATE public.salon_config
+    SET nombre_salon = COALESCE(NULLIF(p_cfg->>'nombreSalon', ''), nombre_salon),
+        subtitulo = COALESCE(p_cfg->>'subtitulo', subtitulo),
+        direccion = COALESCE(p_cfg->>'direccion', direccion),
+        google_maps_url = COALESCE(p_cfg->>'googleMapsUrl', google_maps_url),
+        telefono = COALESCE(p_cfg->>'telefono', telefono),
+        valoracion = COALESCE((p_cfg->>'valoracion')::NUMERIC, valoracion),
+        num_resenas = COALESCE((p_cfg->>'numResenas')::INT, num_resenas),
+        mostrar_valoracion = COALESCE((p_cfg->>'mostrarValoracion')::BOOLEAN, mostrar_valoracion),
+        aviso_especial = COALESCE(p_cfg->>'avisoEspecial', ''),
+        intervalo_minutos = COALESCE((p_cfg->>'intervaloMinutos')::INT, intervalo_minutos),
+        max_simultaneas_exposicion = COALESCE((p_cfg->>'maxSimultaneasExposicion')::INT, max_simultaneas_exposicion),
+        horarios_semanales = COALESCE(p_cfg->'horariosSemanales', horarios_semanales),
+        foto_salon_url = COALESCE(NULLIF(p_cfg->>'fotoSalonUrl', ''), foto_salon_url),
+        tema_visual = COALESCE(NULLIF(p_cfg->>'temaVisual', ''), tema_visual),
+        descripcion_salon = COALESCE(p_cfg->>'descripcionSalon', descripcion_salon),
+        email_contacto = COALESCE(p_cfg->>'emailContacto', email_contacto),
+        instagram_url = COALESCE(p_cfg->>'instagramUrl', instagram_url),
+        whatsapp_numero = COALESCE(p_cfg->>'whatsappNumero', whatsapp_numero),
+        texto_footer = COALESCE(p_cfg->>'textoFooter', texto_footer),
+        horas_antelacion_cancelacion = GREATEST(0, COALESCE((p_cfg->>'horasAntelacionCancelacion')::INT, horas_antelacion_cancelacion)),
+        dias_max_reserva = GREATEST(7, COALESCE((p_cfg->>'diasMaxReserva')::INT, dias_max_reserva)),
+        datos_legales = COALESCE(p_cfg->'datosLegales', datos_legales),
+        updated_at = NOW()
+    WHERE id = 1;
+
+    RETURN jsonb_build_object('success', TRUE);
+END;
+$$;

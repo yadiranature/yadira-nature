@@ -45,17 +45,34 @@ export default function SalonHeader({ config }) {
               </p>
             )}
             <div className="salon-meta-row">
-              <span className="salon-meta-item tabular">
-                <strong style={{ color: 'var(--ink-primary)' }}>
-                  {Number(config?.valoracion || 5).toFixed(1).replace('.', ',')}
-                </strong>
-                <span style={{ display: 'inline-flex', gap: 2, color: '#C68B2C' }}>
-                  {[0, 1, 2, 3, 4].map((i) => (
-                    <Star key={i} size={13} fill="#C68B2C" strokeWidth={1.5} />
-                  ))}
-                </span>
-                <span>({config?.numResenas || 24})</span>
-              </span>
+              {config?.mostrarValoracion !== false && (() => {
+                const nota = Math.min(5, Math.max(1, Number(config?.valoracion || 5)));
+                const llenas = Math.round(nota);
+                return (
+                  <a
+                    href={mapsHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="salon-meta-item salon-meta-link tabular"
+                    title="Ver reseñas reales en Google Maps"
+                  >
+                    <strong style={{ color: 'var(--ink-primary)' }}>
+                      {nota.toFixed(1).replace('.', ',')}
+                    </strong>
+                    <span style={{ display: 'inline-flex', gap: 2, color: '#C68B2C' }}>
+                      {[1, 2, 3, 4, 5].map((i) => (
+                        <Star
+                          key={i}
+                          size={13}
+                          fill={i <= llenas ? '#C68B2C' : 'none'}
+                          strokeWidth={1.6}
+                        />
+                      ))}
+                    </span>
+                    <span>({config?.numResenas ?? 24} en Google)</span>
+                  </a>
+                );
+              })()}
 
               <a
                 href={mapsHref}
