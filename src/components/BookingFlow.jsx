@@ -3,13 +3,16 @@ import {
   BellPlus,
   Calendar,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Pencil,
   Phone,
+  Plus,
   Sparkles,
-  User
+  User,
+  X
 } from 'lucide-react';
 import {
   buildAppointmentSegments,
@@ -73,8 +76,11 @@ export default function BookingFlow({
     if (initialPrefill?.serviciosDetalle?.length) {
       return initialPrefill.serviciosDetalle.map((s) => s.id);
     }
-    return activeServices[0] ? [activeServices[0].id] : [];
+    return [];
   });
+  const [catalogExpanded, setCatalogExpanded] = useState(
+    () => !(initialPrefill?.serviciosDetalle?.length > 0)
+  );
   const [selectedProId, setSelectedProId] = useState('any');
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(() => {
@@ -95,6 +101,7 @@ export default function BookingFlow({
     if (!initialPrefill) return;
     if (initialPrefill.serviciosDetalle?.length) {
       setSelectedServiceIds(initialPrefill.serviciosDetalle.map((s) => s.id));
+      setCatalogExpanded(false);
     }
     if (initialPrefill.fecha) {
       const today = new Date();
@@ -248,9 +255,16 @@ export default function BookingFlow({
     setFeedback(null);
     setSelectedSlot(null);
     if (onClearPrefill) onClearPrefill();
-    setSelectedServiceIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    setSelectedServiceIds((prev) => {
+      const adding = !prev.includes(id);
+      const next = adding ? [...prev, id] : prev.filter((item) => item !== id);
+      if (adding) {
+        setCatalogExpanded(false);
+      } else if (next.length === 0) {
+        setCatalogExpanded(true);
+      }
+      return next;
+    });
   }
 
   async function handleConfirm() {
@@ -297,62 +311,137 @@ export default function BookingFlow({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
         {/* PASO 1: Tratamientos */}
         <section>
-          <div className="step-header">
-            <span className="step-badge">1</span>
-            <h2 className="step-title">Selecciona un tratamiento</h2>
-          </div>
+          <div
+            className="step-header"
+            style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="step-badge">1</span>
+              <h2 className="step-title">
+                {selectedServices.length > 0 && !catalogExpanded
+                  ? 'Tratamiento seleccionado'
+                  : 'Selecciona un tratamiento'}
+              </h2>
+            </div>
 
-          <div className="category-pills">
-            {categories.map((cat) => (
+            {selectedServices.length > 0 && (
               <button
-                key={cat}
                 type="button"
-                className={`category-pill ${selectedCategory === cat ? 'is-active' : ''}`}
-                onClick={() => setSelectedCategory(cat)}
+                className="btn btn-secondary btn-sm"
+                onClick={() => setCatalogExpanded((v) => !v)}
               >
-                {cat}
+                {catalogExpanded ? (
+                  <>
+                    <ChevronDown size={14} strokeWidth={1.7} style={{ transform: 'rotate(180deg)' }} />
+                    <span>Minimizar lista</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus size={14} strokeWidth={1.7} />
+                    <span>Cambiar / añadir otro</span>
+                  </>
+                )}
               </button>
-            ))}
+            )}
           </div>
 
-          <div className="service-list">
-            {filteredServices.map((srv) => {
-              const isSelected = selectedServiceIds.includes(srv.id);
-              const totalMin =
-                Number(srv.duracionAplicacion || 0) +
-                Number(srv.duracionExposicion || 0) +
-                Number(srv.duracionAcabado || 0);
-
-              return (
-                <button
-                  key={srv.id}
-                  type="button"
-                  className={`service-card ${isSelected ? 'is-selected' : ''}`}
-                  onClick={() => toggleService(srv.id)}
-                >
-                  <img
-                    src={sanitizeImageSrc(srv.imagenUrl, '/images/srv-tratamiento.jpg')}
-                    alt={srv.nombre}
-                    className="service-thumb"
-                  />
-                  <div className="service-body">
-                    <div className="service-name">{srv.nombre}</div>
-                    <div className="service-meta tabular">
-                      <span>{formatDuration(totalMin)}</span>
-                      <span>·</span>
-                      <strong style={{ color: 'var(--ink-primary)' }}>
-                        {Number(srv.precio).toFixed(0)} €
-                      </strong>
+          {!catalogExpanded && selectedServices.length > 0 ? (
+            <div className="service-list">
+              {selectedServices.map((srv) => {
+                const totalMin =
+                  Number(srv.duracionAplicacion || 0) +
+                  Number(srv.duracionExposicion || 0) +
+                  Number(srv.duracionAcabado || 0);
+                return (
+                  <div
+                    key={srv.id}
+                    className="service-card is-selected"
+                    style={{ cursor: 'default' }}
+                  >
+                    <img
+                      src={sanitizeImageSrc(srv.imagenUrl, '/images/srv-tratamiento.jpg')}
+                      alt={srv.nombre}
+                      className="service-thumb"
+                      style={{ width: 52, height: 52 }}
+                    />
+                    <div className="service-body">
+                      <div className="service-name">{srv.nombre}</div>
+                      <div className="service-meta tabular">
+                        <span>{formatDuration(totalMin)}</span>
+                        <span>·</span>
+                        <strong style={{ color: 'var(--ink-primary)' }}>
+                          {Number(srv.precio).toFixed(0)} €
+                        </strong>
+                      </div>
                     </div>
-                    {srv.descripcion && <p className="service-desc">{srv.descripcion}</p>}
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => toggleService(srv.id)}
+                      aria-label={`Quitar ${srv.nombre}`}
+                      title="Quitar tratamiento"
+                    >
+                      <X size={16} strokeWidth={1.8} />
+                    </button>
                   </div>
-                  <span className="service-check" aria-hidden="true">
-                    <Check size={14} strokeWidth={2.5} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <>
+              <div className="category-pills">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`category-pill ${selectedCategory === cat ? 'is-active' : ''}`}
+                    onClick={() => setSelectedCategory(cat)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="service-list">
+                {filteredServices.map((srv) => {
+                  const isSelected = selectedServiceIds.includes(srv.id);
+                  const totalMin =
+                    Number(srv.duracionAplicacion || 0) +
+                    Number(srv.duracionExposicion || 0) +
+                    Number(srv.duracionAcabado || 0);
+
+                  return (
+                    <button
+                      key={srv.id}
+                      type="button"
+                      className={`service-card ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => toggleService(srv.id)}
+                    >
+                      <img
+                        src={sanitizeImageSrc(srv.imagenUrl, '/images/srv-tratamiento.jpg')}
+                        alt={srv.nombre}
+                        className="service-thumb"
+                      />
+                      <div className="service-body">
+                        <div className="service-name">{srv.nombre}</div>
+                        <div className="service-meta tabular">
+                          <span>{formatDuration(totalMin)}</span>
+                          <span>·</span>
+                          <strong style={{ color: 'var(--ink-primary)' }}>
+                            {Number(srv.precio).toFixed(0)} €
+                          </strong>
+                        </div>
+                        {srv.descripcion && <p className="service-desc">{srv.descripcion}</p>}
+                      </div>
+                      <span className="service-check" aria-hidden="true">
+                        <Check size={14} strokeWidth={2.5} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </section>
 
         {/* PASO 2: Fecha */}
