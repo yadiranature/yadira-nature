@@ -1066,10 +1066,17 @@ export default function AdminPanel({
                 </label>
                 <button
                   type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setCfgDraft({ ...cfgDraft, fotoSalonUrl: '/images/yadira-ilustracion.jpg' })}
+                >
+                  Usar ilustración de Yadira
+                </button>
+                <button
+                  type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => setCfgDraft({ ...cfgDraft, fotoSalonUrl: '/images/salon-avatar.jpg' })}
                 >
-                  Restaurar original
+                  Foto del interior
                 </button>
               </div>
               {salonPhotoError && (
