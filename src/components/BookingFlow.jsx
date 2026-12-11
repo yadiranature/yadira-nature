@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellPlus,
   Calendar,
@@ -89,6 +89,27 @@ export default function BookingFlow({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const ticketRef = useRef(null);
+  const userPickedDateRef = useRef(false);
+
+  useEffect(() => {
+    if (!initialPrefill) return;
+    if (initialPrefill.serviciosDetalle?.length) {
+      setSelectedServiceIds(initialPrefill.serviciosDetalle.map((s) => s.id));
+    }
+    if (initialPrefill.fecha) {
+      const today = new Date();
+      const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      const target = parseLocalDate(initialPrefill.fecha);
+      const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+      const diffDays = Math.floor((targetStart - todayStart) / (1000 * 60 * 60 * 24));
+      setWeekOffset(Math.max(0, Math.floor(diffDays / 7)));
+      setSelectedDate(initialPrefill.fecha);
+      userPickedDateRef.current = true;
+    }
+    if (initialPrefill.horaInicio) {
+      setSelectedSlot({ horaInicio: initialPrefill.horaInicio });
+    }
+  }, [initialPrefill]);
 
   const selectedServices = useMemo(
     () => activeServices.filter((s) => selectedServiceIds.includes(s.id)),
@@ -139,6 +160,55 @@ export default function BookingFlow({
     }
     return list;
   }, [weekOffset, config, exceptions, selectedServices, selectedProId, activePros, reservations]);
+
+  const selectedDateIsOpen = useMemo(
+    () => getOpeningWindows(selectedDate, config, exceptions).length > 0,
+    [selectedDate, config, exceptions]
+  );
+
+  // Si la clienta entra un domingo, festivo o fuera de horario y aún no eligió día manual,
+  // preseleccionar el primer día abierto con huecos disponibles
+  useEffect(() => {
+    if (userPickedDateRef.current || initialPrefill?.fecha || selectedServices.length === 0) {
+      return;
+    }
+    const today = new Date();
+    const currentOpen = getOpeningWindows(selectedDate, config, exceptions).length > 0;
+    const currentHasSlots =
+      currentOpen &&
+      getAvailableSlots({
+        dateStr: selectedDate,
+        selectedServices,
+        profesionalId: selectedProId,
+        profesionales: activePros,
+        reservations,
+        config,
+        exceptions
+      }).length > 0;
+
+    if (currentHasSlots) return;
+
+    for (let i = 0; i < 14; i += 1) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+      const dStr = formatLocalDate(d);
+      if (getOpeningWindows(dStr, config, exceptions).length === 0) continue;
+      const slots = getAvailableSlots({
+        dateStr: dStr,
+        selectedServices,
+        profesionalId: selectedProId,
+        profesionales: activePros,
+        reservations,
+        config,
+        exceptions
+      });
+      if (slots.length > 0) {
+        setWeekOffset(Math.floor(i / 7));
+        setSelectedDate(dStr);
+        setSelectedSlot(null);
+        break;
+      }
+    }
+  }, [selectedDate, selectedServices, selectedProId, activePros, reservations, config, exceptions, initialPrefill]);
 
   // Asegurar fecha válida si la actual está cerrada
   const daySlots = useMemo(() => {
@@ -351,6 +421,7 @@ export default function BookingFlow({
                     day.isOpen && !day.hasSlots ? 'is-full' : ''
                   }`}
                   onClick={() => {
+                    userPickedDateRef.current = true;
                     setSelectedDate(day.dateStr);
                     setSelectedSlot(null);
                     setFeedback(null);
@@ -375,6 +446,14 @@ export default function BookingFlow({
           {selectedServices.length === 0 ? (
             <div className="surface-card" style={{ padding: 18, color: 'var(--ink-secondary)' }}>
               Selecciona al menos un tratamiento arriba para ver los horarios disponibles.
+            </div>
+          ) : !selectedDateIsOpen ? (
+            <div className="surface-card" style={{ padding: 20, color: 'var(--ink-secondary)', fontSize: '0.93rem' }}>
+              El salón permanece cerrado el{' '}
+              <strong style={{ color: 'var(--ink-primary)' }}>
+                {formatFullSpanishDate(selectedDate)}
+              </strong>
+              . Selecciona otro día abierto arriba para ver los horarios disponibles.
             </div>
           ) : daySlots.length === 0 ? (
             <div

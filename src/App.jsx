@@ -41,46 +41,51 @@ export default function App() {
   });
   const [waitlistCtx, setWaitlistCtx] = useState(null);
   const [bookingPrefill, setBookingPrefill] = useState(null);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const loadAll = useCallback(async () => {
-    const user = (await dataApi.refreshSession()) || null;
-    setCurrentUser(user);
+    try {
+      const user = (await dataApi.refreshSession()) || null;
+      setCurrentUser(user);
 
-    const [cfg, srvs, pros, avail, excs] = await Promise.all([
-      dataApi.getConfig(),
-      dataApi.getServicios(),
-      dataApi.getProfesionales(),
-      dataApi.getPublicAvailability(),
-      dataApi.getExceptions()
-    ]);
-
-    setConfig(cfg);
-    setServicios(srvs);
-    setProfesionales(pros);
-    setAvailability(avail);
-    setExceptions(excs);
-
-    if (user) {
-      const [mineRes, mineWl, nots] = await Promise.all([
-        dataApi.getMyReservations(),
-        dataApi.getMyWaitlist(),
-        dataApi.getNotificationsForUser()
+      const [cfg, srvs, pros, avail, excs] = await Promise.all([
+        dataApi.getConfig(),
+        dataApi.getServicios(),
+        dataApi.getProfesionales(),
+        dataApi.getPublicAvailability(),
+        dataApi.getExceptions()
       ]);
-      setMyReservations(mineRes);
-      setMyWaitlist(mineWl);
-      setNotifications(nots);
 
-      if (user.rol === 'admin') {
-        const dash = await dataApi.getAdminDashboard();
-        setAdminData(dash);
+      setConfig(cfg);
+      setServicios(srvs);
+      setProfesionales(pros);
+      setAvailability(avail);
+      setExceptions(excs);
+
+      if (user) {
+        const [mineRes, mineWl, nots] = await Promise.all([
+          dataApi.getMyReservations(),
+          dataApi.getMyWaitlist(),
+          dataApi.getNotificationsForUser()
+        ]);
+        setMyReservations(mineRes);
+        setMyWaitlist(mineWl);
+        setNotifications(nots);
+
+        if (user.rol === 'admin') {
+          const dash = await dataApi.getAdminDashboard();
+          setAdminData(dash);
+        } else {
+          setAdminData({ reservations: [], users: [], waitlist: [] });
+        }
       } else {
+        setMyReservations([]);
+        setMyWaitlist([]);
+        setNotifications([]);
         setAdminData({ reservations: [], users: [], waitlist: [] });
       }
-    } else {
-      setMyReservations([]);
-      setMyWaitlist([]);
-      setNotifications([]);
-      setAdminData({ reservations: [], users: [], waitlist: [] });
+    } finally {
+      setInitialLoading(false);
     }
   }, []);
 
@@ -127,7 +132,11 @@ export default function App() {
       />
 
       <main className="container-editorial" style={{ flex: 1 }}>
-        {activeTab === 'reservar' && (
+        {initialLoading ? (
+          <div style={{ padding: '48px 0', textAlign: 'center', color: 'var(--ink-secondary)' }}>
+            Cargando agenda de {config?.nombreSalon || 'Yadira Nature'}...
+          </div>
+        ) : activeTab === 'reservar' && (
           <>
             <SalonHeader config={config} />
             <BookingFlow
@@ -157,7 +166,7 @@ export default function App() {
           </>
         )}
 
-        {activeTab === 'mis-citas' && currentUser && (
+        {!initialLoading && activeTab === 'mis-citas' && currentUser && (
           <MyAppointments
             currentUser={currentUser}
             config={config}
@@ -176,7 +185,7 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'admin' && currentUser?.rol === 'admin' && (
+        {!initialLoading && activeTab === 'admin' && currentUser?.rol === 'admin' && (
           <AdminPanel
             config={config}
             servicios={servicios}

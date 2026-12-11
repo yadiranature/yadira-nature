@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   Bell,
   Calendar,
@@ -139,14 +140,23 @@ export default function AdminPanel({
     orden: (servicios?.length || 0) + 1
   });
 
-  // Borrador editable de configuración / diseño / legal
-  const [cfgDraft, setCfgDraft] = useState(() => JSON.parse(JSON.stringify(config)));
+  // Borrador editable de configuración / diseño / legal (protegido frente a recargas)
+  const [cfgDraft, setRawCfgDraft] = useState(() => JSON.parse(JSON.stringify(config)));
+  const [cfgDirty, setCfgDirty] = useState(false);
   const [cfgSavedMsg, setCfgSavedMsg] = useState('');
   const [salonPhotoError, setSalonPhotoError] = useState('');
+  const [confirmAction, setConfirmAction] = useState(null);
+
+  const setCfgDraft = (updater) => {
+    setCfgDirty(true);
+    setRawCfgDraft(updater);
+  };
 
   useEffect(() => {
-    setCfgDraft(JSON.parse(JSON.stringify(config)));
-  }, [config]);
+    if (!cfgDirty) {
+      setRawCfgDraft(JSON.parse(JSON.stringify(config)));
+    }
+  }, [config, cfgDirty]);
 
   // Excepciones y profesionales
   const [excForm, setExcForm] = useState({
@@ -170,7 +180,9 @@ export default function AdminPanel({
   const [userFeedback, setUserFeedback] = useState('');
 
   useEffect(() => {
-    const anyModalOpen = Boolean(editingSrv || manualOpen || editingUser || blockingUser);
+    const anyModalOpen = Boolean(
+      editingSrv || manualOpen || editingUser || blockingUser || confirmAction
+    );
     if (!anyModalOpen) return undefined;
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -178,11 +190,12 @@ export default function AdminPanel({
         setManualOpen(false);
         setEditingUser(null);
         setBlockingUser(null);
+        setConfirmAction(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingSrv, manualOpen, editingUser, blockingUser]);
+  }, [editingSrv, manualOpen, editingUser, blockingUser, confirmAction]);
 
   const activePros = useMemo(
     () => (profesionales || []).filter((p) => p.activo !== false),
@@ -234,6 +247,7 @@ export default function AdminPanel({
   async function saveDraft(label = 'Cambios guardados y aplicados.') {
     const res = await onSaveConfig(cfgDraft);
     if (!res || res.success !== false) {
+      setCfgDirty(false);
       setCfgSavedMsg(label);
       setTimeout(() => setCfgSavedMsg(''), 3500);
     }
@@ -395,6 +409,33 @@ export default function AdminPanel({
           </p>
         </div>
       </div>
+
+      {(!config?.datosLegales?.nif ||
+        config.datosLegales.nif.toLowerCase().includes('pendiente')) && (
+        <div
+          className="salon-notice"
+          style={{
+            marginTop: 0,
+            marginBottom: 16,
+            justifyContent: 'space-between',
+            flexWrap: 'wrap'
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle size={16} strokeWidth={1.7} style={{ flexShrink: 0 }} />
+            <span>
+              Recuerda completar tu <strong>NIF / CIF</strong> antes de publicar el enlace oficial del salón.
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setSubTab('legal')}
+          >
+            Completar en Legal
+          </button>
+        </div>
+      )}
 
       {/* Subnavegación de 6 áreas */}
       <div className="category-pills" style={{ marginBottom: 22 }}>
@@ -784,7 +825,15 @@ export default function AdminPanel({
                             <button
                               type="button"
                               className="btn btn-danger-outline btn-sm"
-                              onClick={() => onCancelReservation(res.id)}
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Cancelar cita',
+                                  message: `¿Seguro que quieres cancelar la cita de ${res.nombreCliente} (${res.horaInicio}–${res.horaFin})? Se liberará el hueco y se avisará si hay alguien en lista de espera.`,
+                                  confirmLabel: 'Sí, cancelar cita',
+                                  danger: true,
+                                  onConfirm: () => onCancelReservation(res.id)
+                                })
+                              }
                             >
                               Cancelar
                             </button>
@@ -922,7 +971,15 @@ export default function AdminPanel({
                     <button
                       type="button"
                       className="btn btn-danger-outline btn-sm"
-                      onClick={() => onDeleteServicio(srv.id)}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'Eliminar tratamiento',
+                          message: `¿Seguro que quieres eliminar "${srv.nombre}"? Si solo quieres ocultarlo temporalmente puedes usar el icono del ojo.`,
+                          confirmLabel: 'Sí, eliminar',
+                          danger: true,
+                          onConfirm: () => onDeleteServicio(srv.id)
+                        })
+                      }
                     >
                       <Trash2 size={14} />
                     </button>
@@ -1506,7 +1563,15 @@ export default function AdminPanel({
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => onDeleteProfesional(p.id)}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: 'Eliminar profesional',
+                          message: `¿Seguro que quieres quitar a ${p.nombre} del equipo del salón?`,
+                          confirmLabel: 'Sí, quitar',
+                          danger: true,
+                          onConfirm: () => onDeleteProfesional(p.id)
+                        })
+                      }
                     >
                       <Trash2 size={14} />
                     </button>
@@ -1821,7 +1886,15 @@ export default function AdminPanel({
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
-                          onClick={() => onDeleteUser(u.id)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: 'Eliminar cuenta de clienta',
+                              message: `¿Seguro que quieres eliminar permanentemente a ${u.nombre} ${u.apellidos} (${u.telefono}) y sus citas vinculadas?`,
+                              confirmLabel: 'Sí, eliminar cuenta',
+                              danger: true,
+                              onConfirm: () => onDeleteUser(u.id)
+                            })
+                          }
                           title="Eliminar cuenta"
                         >
                           <Trash2 size={14} />
@@ -2448,6 +2521,59 @@ export default function AdminPanel({
                   Cancelar
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIRMACIÓN SEGURA DE ACCIONES DESTRUCTIVAS */}
+      {confirmAction && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={confirmAction.title}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmAction(null);
+          }}
+        >
+          <div className="modal-panel">
+            <div className="modal-header-sticky">
+              <h3 className="font-serif" style={{ margin: 0, fontSize: '1.2rem', fontWeight: 500 }}>
+                {confirmAction.title}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setConfirmAction(null)}
+                aria-label="Cerrar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ margin: '0 0 18px', fontSize: '0.92rem', color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+              {confirmAction.message}
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className={`btn ${confirmAction.danger ? 'btn-danger-outline' : 'btn-primary'}`}
+                style={{ flex: 1 }}
+                onClick={async () => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  await fn();
+                }}
+              >
+                {confirmAction.confirmLabel || 'Confirmar'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setConfirmAction(null)}
+              >
+                Volver
+              </button>
             </div>
           </div>
         </div>
